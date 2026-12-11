@@ -23,7 +23,7 @@ if (manifest.version !== pkg.version) {
 const outDir = path.join(DIST_DIR, `proxy-router-extension-v${manifest.version}`);
 
 if (!fs.existsSync(path.join(EXT_DIR, 'icons', 'icon128.png'))) {
-  throw new Error('缺少图标，请先运行 python scripts/make_icons.py');
+  throw new Error('缺少图标，请先运行 npm run icons');
 }
 
 await fsp.mkdir(DIST_DIR, { recursive: true });

@@ -16,6 +16,16 @@ All notable changes to this project are documented here. The format follows
   popup, the settings content area, the three lists and the PAC preview, so every scrollable
   surface on both pages behaves and looks the same.
 - The PAC preview height now follows the window height (`clamp`) instead of a fixed 176 px.
+- **Toolbar icon follows the current tab.** The action icon, badge (`A` / `D` / `P`), tooltip
+  and the popup's title badge now reflect the active tab's effective route — site binding
+  first, global mode only when the page cannot be bound — instead of always showing the
+  global mode. A site bound to Proxy under a global Direct mode now shows the proxy icon and
+  badge. Mode-specific icon variants (auto / direct / proxy) were added.
+
+### Changed
+
+- The icon generator is now a dependency-free Node script (`scripts/make_icons.mjs`,
+  `npm run icons`) instead of the previous Pillow-based Python script.
 
 ## [1.0.0] - 2026-12-11
 

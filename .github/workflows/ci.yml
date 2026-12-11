@@ -24,9 +24,9 @@ jobs:
           python3 - <<'PY'
           import ast
           import pathlib
-          for path in ['server/proxyd.py', 'scripts/make_icons.py']:
-              ast.parse(pathlib.Path(path).read_text(encoding='utf-8'))
-              print(f'{path}: syntax ok')
+          path = pathlib.Path('server/proxyd.py')
+          ast.parse(path.read_text(encoding='utf-8'))
+          print(f'{path}: syntax ok')
           PY
           bash -n server/install.sh
           echo 'install.sh: syntax ok'
@@ -51,11 +51,15 @@ jobs:
             'icons/icon32.png',
             'icons/icon48.png',
             'icons/icon128.png',
+            'icons/icon16-auto.png',
+            'icons/icon16-direct.png',
+            'icons/icon16-proxy.png',
             'src/background.js',
             'src/popup/popup.html',
             'src/options/options.html',
             'src/lib/pac.js',
             'src/shared/ui.css',
+            'src/shared/scrollbar.js',
           ];
           const missing = required.filter((file) => !fs.existsSync(path.join(out, file)));
           if (missing.length) throw new Error(`missing from the build: ${missing.join(', ')}`);

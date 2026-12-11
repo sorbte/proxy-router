@@ -9,6 +9,21 @@ export const MODES = [
   { id: 'proxy', label: '代理', badge: 'P', color: '#059669' },
 ];
 
+const ICON_SIZES = [16, 32, 48, 128];
+
+/** 基础品牌图标（默认图标 / 出错时的回退图标）。 */
+export const BASE_ICONS = Object.fromEntries(
+  ICON_SIZES.map((size) => [String(size), `icons/icon${size}.png`]),
+);
+
+/** 按模式切换的工具栏图标：当前页面实际路由决定用哪一组。 */
+export const MODE_ICONS = Object.fromEntries(
+  MODES.map((mode) => [
+    mode.id,
+    Object.fromEntries(ICON_SIZES.map((size) => [String(size), `icons/icon${size}-${mode.id}.png`])),
+  ]),
+);
+
 export const PROTOCOLS = [
   { id: 'http', label: 'HTTP', defaultPort: 3128 },
   { id: 'https', label: 'HTTPS', defaultPort: 443 },

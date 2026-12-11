@@ -29,7 +29,7 @@
   },
   "scripts": {
     "check": "node scripts/check.mjs",
-    "icons": "python scripts/make_icons.py",
+    "icons": "node scripts/make_icons.mjs",
     "pack": "node scripts/pack.mjs"
   }
 }

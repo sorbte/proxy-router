@@ -215,14 +215,21 @@ policy leave the settings controllable-but-not-controlled; that becomes a visibl
 instead of a silent no-op.
 
 Every commit stores `lastError` (message, timestamp, mode) when application or verification
-fails, updates the action badge (`A` / `D` / `P`, or `!` on failure), and lets both UI pages
-refresh from `chrome.storage.onChanged`. The options page also renders the `levelOfControl`
-text and reports the same error in a banner.
+fails, and lets both UI pages refresh from `chrome.storage.onChanged`. The options page also
+renders the `levelOfControl` text and reports the same error in a banner.
+
+The toolbar state follows the **active tab's effective route**, not the global mode. The
+action icon (auto / direct / proxy variants), badge (`A` / `D` / `P`, or `!` on failure) and
+tooltip are recomputed when the state changes, when the active tab changes, and when a tab
+finishes navigating. A site bound to Direct under a global Proxy mode shows the direct
+icon/badge; a page that cannot be bound (`chrome://`, extension pages) falls back to the
+global mode. These values are per tab, so two tabs with different bindings show different
+toolbar states.
 
 `reconcile()` runs on `onInstalled`, `onStartup` and on every service-worker start. It reads
-the stored state (creating defaults when absent), applies it, updates the badge and caches
-it. Because MV3 service workers are recycled, this is what makes the configuration
-self-healing after the worker is suspended.
+the stored state (creating defaults when absent), applies it, refreshes the per-tab toolbar
+state and caches it. Because MV3 service workers are recycled, this is what makes the
+configuration self-healing after the worker is suspended.
 
 All work — startup reconcile and user writes — goes through the serial queue. Without it, a
 cold-start reconcile could read the old state and write the old PAC after a user saved a new
@@ -317,7 +324,8 @@ their own box. The popup and the settings page share one hover-revealed overlay 
 
 Popup (toolbar icon):
 
-- title bar with the current mode badge and version;
+- title bar with the current page route badge (global mode when the page cannot be bound)
+  and version;
 - global mode segmented control (Auto / Direct / Proxy), keyboard-navigable with arrow keys,
   Home and End;
 - current-site card: the active tab's host, No binding / Direct / Proxy, an account

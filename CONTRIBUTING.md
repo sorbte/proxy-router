@@ -4,11 +4,10 @@ Thanks for improving `proxy-router`.
 
 ## Requirements
 
-- Node.js >= 20 for `npm run check` and `npm run pack`.
+- Node.js >= 20 for `npm run check`, `npm run icons` and `npm run pack`.
 - No package installation is required: the extension is plain ES modules and the scripts
   only use Node built-ins.
 - Chrome or Edge 120+ for manual checks.
-- Python 3 with Pillow only if you regenerate the extension icons (`npm run icons`).
 
 ## Checks
 

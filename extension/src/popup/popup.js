@@ -10,7 +10,7 @@ import {
   modeById,
   schemeLabel,
 } from '../lib/format.js';
-import { describeRoute, resolveRoute } from '../lib/route.js';
+import { describeRoute, effectiveModeId, resolveRoute } from '../lib/route.js';
 import { bindingPatternForHost, matchBinding } from '../lib/pac.js';
 import { defaultAccountOf, findAccount, ownBinding, STORAGE_KEY } from '../lib/state.js';
 import { attachOverlayScrollbar } from '../shared/scrollbar.js';
@@ -145,13 +145,15 @@ function renderGlobal() {
     btn.setAttribute('aria-checked', String(checked));
     btn.tabIndex = checked ? 0 : -1;
   });
-  els.badge.textContent = modeInfo.label;
-  els.badge.dataset.mode = mode;
-
   const supported = Boolean(activeSite && activeSite.supported);
+  const route = supported ? resolveRoute(currentState, activeSite.host) : null;
+  // 徽标显示当前页面实际生效的模式（站点绑定优先），没有可绑定的页面时回落到全局模式。
+  const badgeMode = effectiveModeId(currentState, supported ? activeSite.host : '');
+  els.badge.textContent = modeById(badgeMode).label;
+  els.badge.dataset.mode = badgeMode;
+
   const defaultAccount = defaultAccountOf(currentState);
   if (supported) {
-    const route = resolveRoute(currentState, activeSite.host);
     els.modeTitle.textContent = '当前页面路由';
     els.modeDesc.textContent = describeRoute(route) || '—';
     els.defaultAccountInfo.textContent = `全局模式：${modeInfo.label} · 默认账户：${

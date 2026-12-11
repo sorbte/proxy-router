@@ -21,6 +21,8 @@ HTTP / HTTPS / SOCKS5 proxies, with per-site rules that override the global mode
   mode unless you turn that off.
 - **Exit IP check.** Measure the real egress of the page you are on, through that page's
   actual route, then restore the previous proxy configuration.
+- **Toolbar state follows the page.** The action icon, badge and tooltip show the active
+  tab's effective route (site binding or global mode), not just the global mode.
 - **Self-healing configuration.** The service worker re-applies the proxy settings on
   startup, install/update and every wake-up, reads the value back, and reports when another
   extension or an enterprise policy has taken control.

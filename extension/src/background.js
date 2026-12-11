@@ -11,7 +11,7 @@
  *  5. 「检测出口 IP」测试能力。
  */
 
-import { EXIT_PROBES, MODES } from './lib/constants.js';
+import { BASE_ICONS, EXIT_PROBES, MODE_ICONS, MODES } from './lib/constants.js';
 import {
   buildPacScript,
   fixedServersValue,
@@ -31,7 +31,7 @@ import {
 } from './lib/state.js';
 import { levelOfControlText } from './lib/format.js';
 import { createSerialQueue } from './lib/serial.js';
-import { resolveRoute } from './lib/route.js';
+import { effectiveModeId, resolveRoute } from './lib/route.js';
 
 /** @type {object|null} */
 let cachedState = null;
@@ -147,17 +147,71 @@ async function applyToChrome(state) {
   return { ok: true };
 }
 
-async function updateBadge(state, ok = true) {
-  const badge = MODES.find((mode) => mode.id === state.mode) || MODES[0];
+/** 从标签页 URL 取 http(s) 主机名；chrome:// 等内部页面返回空字符串。 */
+function tabHost(tab) {
   try {
-    await chrome.action.setBadgeText({ text: ok ? badge.badge : '!' });
-    await chrome.action.setBadgeBackgroundColor({ color: ok ? badge.color : '#dc2626' });
+    const url = new URL(tab && tab.url ? tab.url : '');
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.hostname.toLowerCase() : '';
+  } catch {
+    return '';
+  }
+}
+
+/** 当前状态是否成功应用（决定徽标是否显示错误）。 */
+function stateApplied(state) {
+  return !(state.lastError && state.lastError.message);
+}
+
+/** 标签页实际生效的模式：站点绑定优先，内部页面回落到全局模式。 */
+function badgeModeForTab(state, tab) {
+  return effectiveModeId(state, tabHost(tab));
+}
+
+/** 给单个标签页绘制图标 / 徽标 / 提示：按该标签页实际路由，而不是全局模式。 */
+async function paintTabBadge(tab, state, ok) {
+  if (!tab || tab.id == null) return;
+  const modeId = badgeModeForTab(state, tab);
+  const badge = MODES.find((mode) => mode.id === modeId) || MODES[0];
+  const host = tabHost(tab);
+  try {
+    await chrome.action.setBadgeText({ tabId: tab.id, text: ok ? badge.badge : '!' });
+    await chrome.action.setBadgeBackgroundColor({ tabId: tab.id, color: ok ? badge.color : '#dc2626' });
+    await chrome.action.setIcon({ tabId: tab.id, path: ok ? MODE_ICONS[modeId] : BASE_ICONS });
+    const title = `Proxy Router · ${ok ? badge.label : '代理未生效'}${host ? ` · ${host}` : ''}`;
+    await chrome.action.setTitle({ tabId: tab.id, title });
   } catch {
     /* ignore */
   }
+}
+
+/** 刷新默认徽标与全部标签页：状态提交、启动、安装时调用。 */
+async function refreshActionBadges(state, ok = true) {
+  const globalBadge = MODES.find((mode) => mode.id === state.mode) || MODES[0];
   try {
-    const errorText = ok ? '' : ' · 代理未生效';
-    await chrome.action.setTitle({ title: `Proxy Router · ${badge.label}${errorText}` });
+    await chrome.action.setBadgeText({ text: ok ? globalBadge.badge : '!' });
+    await chrome.action.setBadgeBackgroundColor({ color: ok ? globalBadge.color : '#dc2626' });
+    await chrome.action.setIcon({ path: ok ? MODE_ICONS[state.mode] : BASE_ICONS });
+    await chrome.action.setTitle({ title: `Proxy Router · ${ok ? globalBadge.label : '代理未生效'}` });
+  } catch {
+    /* ignore */
+  }
+
+  let tabs = [];
+  try {
+    tabs = await chrome.tabs.query({});
+  } catch {
+    return;
+  }
+  await Promise.all(tabs.map((tab) => paintTabBadge(tab, state, ok)));
+}
+
+/** 活动标签页切换时只刷新当前标签页。 */
+async function refreshActiveTabBadge() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (!tab) return;
+    const state = await getState();
+    await paintTabBadge(tab, state, stateApplied(state));
   } catch {
     /* ignore */
   }
@@ -181,7 +235,7 @@ async function commitDraft(draftInput) {
 
   await saveState(draft);
   cachedState = draft;
-  await updateBadge(draft, result.ok);
+  await refreshActionBadges(draft, result.ok);
   return { ok: result.ok, state: draft, error: result.error || null };
 }
 
@@ -394,9 +448,13 @@ async function reconcile(reason) {
   if (!result.ok) {
     state.lastError = { message: result.error, at: Date.now(), mode: state.mode };
     await saveState(state);
+  } else if (state.lastError) {
+    // 之前失败过、这次应用成功：清掉残留错误，避免徽标 / 提示一直显示旧错误。
+    state.lastError = null;
+    await saveState(state);
   }
   cachedState = state;
-  await updateBadge(state, result.ok);
+  await refreshActionBadges(state, result.ok);
   console.info(`[proxy-router] reconcile(${reason}) mode=${state.mode} ok=${result.ok}`);
   return state;
 }
@@ -671,6 +729,23 @@ chrome.runtime.onInstalled.addListener((details) => {
 chrome.runtime.onStartup.addListener(() => {
   initPromise = enqueue(() => reconcile('startup'));
   initPromise.catch((err) => console.error(err));
+});
+
+// 工具栏图标 / 徽标 / 提示跟着“当前标签页实际生效的路由”走，而不是全局模式：
+// 切换标签页、页面导航完成时重新计算；站点绑定优先于全局模式。
+chrome.tabs.onActivated.addListener(() => {
+  refreshActiveTabBadge();
+});
+
+chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
+  if (!changeInfo.url && changeInfo.status !== 'complete') return;
+  getState()
+    .then((state) => paintTabBadge(tab, state, stateApplied(state)))
+    .catch(() => {});
+});
+
+chrome.windows.onFocusChanged.addListener(() => {
+  refreshActiveTabBadge();
 });
 
 chrome.proxy.onProxyError.addListener((details) => {

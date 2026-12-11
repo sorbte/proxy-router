@@ -59,6 +59,22 @@ export function resolveRoute(state, host) {
 }
 
 /**
+ * 某个页面实际生效的「模式 id」，用于工具栏图标 / 徽标：
+ * 站点绑定优先，无法判断（内部页面、空 host）时回落到全局模式。
+ * @param {object} state
+ * @param {string} host http(s) 主机名；空字符串表示页面不能绑定
+ * @returns {'auto'|'direct'|'proxy'}
+ */
+export function effectiveModeId(state, host) {
+  if (!state) return 'auto';
+  if (!host) return state.mode;
+  const route = resolveRoute(state, host);
+  if (route.type === 'proxy') return 'proxy';
+  if (route.type === 'direct') return 'direct';
+  return state.mode;
+}
+
+/**
  * 路由的可读描述（popup 用）。
  * @param {ReturnType<typeof resolveRoute>} route
  * @returns {string}
