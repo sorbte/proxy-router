@@ -36,7 +36,6 @@ import {
   LATEST_RELEASE_API,
   RELEASES_PAGE,
   isNewerVersion,
-  pickExtensionAsset,
 } from './lib/update.js';
 
 /** @type {object|null} */
@@ -446,7 +445,6 @@ async function checkForUpdates() {
     const release = await response.json();
     const current = chrome.runtime.getManifest().version;
     const latest = String(release.tag_name || '').replace(/^v/i, '');
-    const asset = pickExtensionAsset(release.assets || []);
     return {
       ok: true,
       current,
@@ -454,7 +452,6 @@ async function checkForUpdates() {
       hasUpdate: isNewerVersion(latest, current),
       releaseName: typeof release.name === 'string' ? release.name : '',
       releaseUrl: typeof release.html_url === 'string' ? release.html_url : RELEASES_PAGE,
-      downloadUrl: asset && typeof asset.browser_download_url === 'string' ? asset.browser_download_url : '',
       notes: typeof release.body === 'string' ? release.body.slice(0, 4000) : '',
     };
   } catch (err) {

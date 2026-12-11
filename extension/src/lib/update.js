@@ -39,12 +39,3 @@ export function compareVersions(a, b) {
 export function isNewerVersion(candidate, current) {
   return compareVersions(candidate, current) > 0;
 }
-
-/**
- * 从 release assets 中找出扩展 zip 附件。
- * @param {{name?:string,browser_download_url?:string}[]} assets
- */
-export function pickExtensionAsset(assets) {
-  const list = Array.isArray(assets) ? assets : [];
-  return list.find((asset) => asset && typeof asset.name === 'string' && /^proxy-router-extension-v.+\.zip$/.test(asset.name)) || null;
-}

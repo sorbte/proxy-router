@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-12
+
+### Changed
+
+- **Update dialog simplified.** When a newer release exists it shows only “发现新版本 vX”
+  (the current/latest comparison row was removed), the release notes in a fixed-height
+  160 px area with the shared hover/scroll overlay scrollbar, and an “打开 Release 页面”
+  action. When the installed version is current it shows “已是最新版本 vX” with a check
+  icon and a plain Close button; the version comparison, notes, hint and Release button are
+  hidden.
+- The release notes are shown as plain text from the GitHub Release `body`; the area scrolls
+  internally and keeps its height fixed.
+- The “打开 Release 页面” button is only shown when an update is available.
+
+### Removed
+
+- The in-dialog “下载更新包” button. The update package is downloaded from the GitHub
+  Release page instead.
+
 ## [1.1.0] - 2026-12-12
 
 ### Added

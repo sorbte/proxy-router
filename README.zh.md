@@ -69,19 +69,19 @@ Chrome / Edge 不会自动更新“已解压”的扩展。因此 Proxy Router �
 .\scripts\install.ps1
 
 # 或使用离线包更新
-.\scripts\install.ps1 -Source .\proxy-router-extension-v1.1.0.zip
+.\scripts\install.ps1 -Source .\proxy-router-extension-v1.1.1.zip
 ```
 
 **Linux / macOS**
 
 ```bash
 ./scripts/install.sh                                                    # GitHub 最新 Release
-./scripts/install.sh --source ./proxy-router-extension-v1.1.0.zip       # 离线包
+./scripts/install.sh --source ./proxy-router-extension-v1.1.1.zip       # 离线包
 ```
 
 脚本会下载最新 Release 附件（或使用本地 zip），校验 SHA256，替换固定目录中的文件，并打印下一步操作。之后打开 `chrome://extensions`，对 Proxy Router 点 **重新加载**。**不要“移除/卸载”扩展**——卸载会清空扩展的本地设置。
 
-扩展内也提供入口：**设置 → 帮助 → 检查更新**。点击后会访问 GitHub Release API、比较版本、显示更新日志，并可一键下载更新包。Chrome / Edge 仍不允许已解压扩展替换自身文件，因此下载后请运行更新脚本（或把 zip 解压覆盖到当前加载目录），再点重新加载；扩展 ID 与已保存的设置都会保留。
+扩展内也提供入口：**设置 → 帮助 → 检查更新**。点击后会访问 GitHub Release API、比较版本；有新版本时显示更新说明并打开 GitHub Release 页面，已是最新时只提示当前已是最新。Chrome / Edge 仍不允许已解压扩展替换自身文件，因此请从 Release 页面下载更新包，运行更新脚本（或把 zip 解压覆盖到当前加载目录），再点重新加载；扩展 ID 与已保存的设置都会保留。
 
 - Windows 默认目录：`%LOCALAPPDATA%\ProxyRouter`
 - Linux / macOS 默认目录：`${XDG_DATA_HOME:-$HOME/.local/share}/proxy-router`

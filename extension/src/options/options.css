@@ -111,21 +111,24 @@
   color: var(--color-primary);
 }
 
-/* 检查更新对话框 */
-.update-versions {
+/* 检查更新对话框：消息 = 图标 + 文案；更新说明固定高度，滚动条由 shared/scrollbar.js 提供 */
+.update-message {
   display: flex;
-  gap: 18px;
-  font-size: var(--text-sm);
-  color: var(--color-muted);
+  align-items: center;
+  gap: 8px;
 }
 
-.update-versions strong {
-  color: var(--color-text);
+.update-ok-icon {
+  color: var(--color-primary);
+}
+
+.update-notes-wrap {
+  position: relative;
 }
 
 .update-notes {
-  max-height: 150px;
-  overflow: hidden;
+  height: 160px;
+  overflow-y: auto;
   white-space: pre-wrap;
   font-family: var(--font-mono);
   font-size: var(--text-2xs);

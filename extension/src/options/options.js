@@ -75,12 +75,11 @@ const els = {
   pacPreview: $('pacPreview'),
   resetBtn: $('resetBtn'),
   aboutVersion: $('aboutVersion'),
-  updateCurrent: $('updateCurrent'),
-  updateLatest: $('updateLatest'),
   updateMessage: $('updateMessage'),
+  updateOkIcon: $('updateOkIcon'),
+  updateNotesWrap: $('updateNotesWrap'),
   updateNotes: $('updateNotes'),
   updateHint: $('updateHint'),
-  updateDownloadBtn: $('updateDownloadBtn'),
   updateReleaseBtn: $('updateReleaseBtn'),
   toast: $('toast'),
 };
@@ -107,6 +106,11 @@ function bindOverlayScrollbars() {
   const pac = document.getElementById('pacPreview');
   if (pac && pac.parentElement) {
     overlayScrollbars.push(attachOverlayScrollbar(pac, pac.parentElement));
+  }
+
+  const notes = document.getElementById('updateNotes');
+  if (notes && notes.parentElement) {
+    overlayScrollbars.push(attachOverlayScrollbar(notes, notes.parentElement));
   }
 }
 
@@ -250,7 +254,7 @@ function openDialog(name) {
   if (!dialog) return;
   closeMenus();
   dialog.hidden = false;
-  const focusable = dialog.querySelector('button');
+  const focusable = [...dialog.querySelectorAll('button')].find((btn) => !btn.hidden && !btn.disabled);
   if (focusable) focusable.focus();
 }
 
@@ -965,60 +969,26 @@ async function checkForUpdate() {
       toast((res && res.error) || '检查更新失败', true);
       return;
     }
-    els.updateCurrent.textContent = `v${res.current}`;
-    els.updateLatest.textContent = res.latest ? `v${res.latest}` : '—';
-    els.updateDownloadBtn.dataset.url = res.downloadUrl || '';
-    els.updateReleaseBtn.dataset.url = res.releaseUrl || RELEASES_PAGE;
 
     if (res.hasUpdate) {
+      els.updateOkIcon.hidden = true;
       els.updateMessage.textContent = `发现新版本 v${res.latest}${res.releaseName ? `（${res.releaseName}）` : ''}`;
-      els.updateNotes.textContent = String(res.notes || '').slice(0, 1200);
-      els.updateNotes.hidden = !res.notes;
+      els.updateNotes.textContent = String(res.notes || '').slice(0, 4000);
+      els.updateNotesWrap.hidden = !res.notes;
       els.updateHint.hidden = false;
-      els.updateDownloadBtn.hidden = !res.downloadUrl;
+      els.updateReleaseBtn.dataset.url = res.releaseUrl || RELEASES_PAGE;
       els.updateReleaseBtn.hidden = false;
     } else {
+      els.updateOkIcon.hidden = false;
       els.updateMessage.textContent = `已是最新版本 v${res.current}`;
-      els.updateNotes.hidden = true;
+      els.updateNotesWrap.hidden = true;
       els.updateHint.hidden = true;
-      els.updateDownloadBtn.hidden = true;
-      els.updateReleaseBtn.hidden = false;
+      els.updateReleaseBtn.hidden = true;
     }
     openDialog('update');
+    updateOverlayScrollbars();
   } catch (err) {
     toast(err.message, true);
-  }
-}
-
-async function downloadUpdatePackage() {
-  const url = els.updateDownloadBtn.dataset.url || '';
-  if (!url) return;
-  const label = els.updateDownloadBtn.textContent;
-  els.updateDownloadBtn.disabled = true;
-  els.updateDownloadBtn.textContent = '正在下载…';
-  try {
-    const response = await fetch(url, { cache: 'no-store' });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const blob = await response.blob();
-    const disposition = response.headers.get('content-disposition') || '';
-    const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
-    const filename = match
-      ? decodeURIComponent(match[1])
-      : url.split('/').pop() || 'proxy-router-extension.zip';
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = objectUrl;
-    link.download = filename;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 15000);
-    toast(`已下载 ${filename}，请运行更新脚本后重新加载扩展`);
-  } catch (err) {
-    toast('下载更新包失败：' + err.message, true);
-  } finally {
-    els.updateDownloadBtn.disabled = false;
-    els.updateDownloadBtn.textContent = label;
   }
 }
 
@@ -1114,7 +1084,6 @@ function bindEvents() {
 
   els.bypassLocal.addEventListener('change', saveAutoOptions);
   els.resetBtn.addEventListener('click', resetAll);
-  els.updateDownloadBtn.addEventListener('click', downloadUpdatePackage);
   els.updateReleaseBtn.addEventListener('click', openReleasePage);
 
   document.addEventListener('click', (event) => {

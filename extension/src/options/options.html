@@ -80,7 +80,7 @@
       <div class="titlebar">
         <svg class="titlebar__icon" aria-hidden="true"><use href="#i-logo" /></svg>
         <span class="titlebar__title">Proxy Router — 设置</span>
-        <span class="titlebar__meta" id="version">v1.1.0</span>
+        <span class="titlebar__meta" id="version">v1.1.1</span>
       </div>
 
       <div class="menubar" aria-label="应用菜单">
@@ -455,7 +455,7 @@
       <div class="statusbar">
         <span class="statusbar__cell">当前：<strong id="statusMode">自动</strong></span>
         <span class="statusbar__cell statusbar__cell--grow" id="statusSummary">—</span>
-        <span class="statusbar__cell">v<span id="versionFooter">1.1.0</span> · Manifest V3</span>
+        <span class="statusbar__cell">v<span id="versionFooter">1.1.1</span> · Manifest V3</span>
       </div>
     </div>
 
@@ -500,7 +500,7 @@
             </svg>
             <div>
               <div class="dialog__brand-name">Proxy Router</div>
-              <div class="dialog__brand-meta" id="aboutVersion">v1.1.0 · Manifest V3 · Chrome / Edge 120+</div>
+              <div class="dialog__brand-meta" id="aboutVersion">v1.1.1 · Manifest V3 · Chrome / Edge 120+</div>
             </div>
           </div>
           <p class="dialog__text">智能代理切换扩展：全局三态、多代理账户、站点绑定分流与出口 IP 检测。</p>
@@ -514,12 +514,15 @@
       <div class="window dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-update-title">
         <div class="titlebar"><span class="titlebar__title" id="dialog-update-title">检查更新</span></div>
         <div class="dialog__body">
-          <div class="update-versions">
-            <span>当前版本 <strong id="updateCurrent">—</strong></span>
-            <span>最新版本 <strong id="updateLatest">—</strong></span>
+          <div class="update-message dialog__text">
+            <svg class="icon update-ok-icon" id="updateOkIcon" viewBox="0 0 16 16" aria-hidden="true" hidden>
+              <path d="M2 8l3 3 7-7" stroke="currentColor" stroke-width="2" fill="none" />
+            </svg>
+            <span id="updateMessage">正在检查 GitHub 上的最新版本…</span>
           </div>
-          <p class="dialog__text" id="updateMessage">正在检查 GitHub 上的最新版本…</p>
-          <div class="update-notes" id="updateNotes" hidden></div>
+          <div class="update-notes-wrap" id="updateNotesWrap" hidden>
+            <div class="update-notes hide-native-scrollbar" id="updateNotes"></div>
+          </div>
           <p class="dialog__text" id="updateHint" hidden>
             Chrome / Edge 不允许扩展直接替换自身文件。下载更新包后，请在仓库目录运行
             <span class="inline-code">.\scripts\install.ps1 -Source &lt;下载的 zip&gt;</span>
@@ -529,7 +532,6 @@
           </p>
           <div class="dialog__actions">
             <button type="button" class="btn" id="updateReleaseBtn" hidden>打开 Release 页面</button>
-            <button type="button" class="btn btn--primary" id="updateDownloadBtn" hidden>下载更新包</button>
             <button type="button" class="btn" data-dialog-close>关闭</button>
           </div>
         </div>

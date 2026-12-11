@@ -65,9 +65,18 @@ export function attachOverlayScrollbar(scroller, host) {
     show();
     hideSoon();
   };
+  // 滑轨是 12px 浮层，滚轮落在滑轨上时转发给滚动容器，避免“悬停边条不能滚”。
+  const onRailWheel = (event) => {
+    scroller.scrollTop += event.deltaY;
+    event.preventDefault();
+    update();
+    show();
+    hideSoon();
+  };
   scroller.addEventListener('scroll', onScroll, { passive: true });
   rail.addEventListener('mouseenter', show);
   rail.addEventListener('mouseleave', () => hideSoon(LEAVE_DELAY));
+  rail.addEventListener('wheel', onRailWheel, { passive: false });
   window.addEventListener('resize', update);
 
   const resizeObserver =
@@ -98,6 +107,7 @@ export function attachOverlayScrollbar(scroller, host) {
       clearTimeout(hideTimer);
       window.removeEventListener('resize', update);
       scroller.removeEventListener('scroll', onScroll);
+      rail.removeEventListener('wheel', onRailWheel);
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();
       rail.remove();

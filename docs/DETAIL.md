@@ -78,7 +78,7 @@ shows it in its error banner or toast.
 | `SET_AUTO_OPTIONS` | `{ auto: { bypassLocal?: boolean } }` | Merges auto-mode options |
 | `RESET_STATE` | — | Restores the default state (Direct, no accounts, no bindings, no rules) |
 | `TEST_EXIT` | `{ host? }` | Runs an exit-IP check; with a host, through that page's route |
-| `CHECK_UPDATE` | — | Queries the latest GitHub Release and returns `{ current, latest, hasUpdate, releaseUrl, downloadUrl, notes }`; the UI downloads the package from `downloadUrl` |
+| `CHECK_UPDATE` | — | Queries the latest GitHub Release and returns `{ current, latest, hasUpdate, releaseUrl, notes }`; the UI shows the notes and opens the Release page when a newer version exists |
 
 `SET_MODE`, `SET_ACCOUNT`, `DELETE_ACCOUNT`, `SET_DEFAULT_ACCOUNT`, `SET_WHITELIST`,
 `SET_BINDING`, `SET_AUTO_OPTIONS` and `RESET_STATE` are serialized through the queue, and so
@@ -341,8 +341,8 @@ Popup (toolbar icon):
 
 Options page: one page, four views, hash-routed (`#accounts`, `#sites`, `#rules`,
 `#general`) and reachable from the vintage menu bar (File / Edit / View / Help) as well. The
-Help menu contains 使用说明 (F1), 检查更新 (GitHub release check with download) and 关于
-(version and permissions summary).
+Help menu contains 使用说明 (F1), 检查更新 (GitHub release check with release notes and a
+link to the Release page) and 关于 (version and permissions summary).
 
 - **Accounts** — list with the default radio, scheme chip, host:port and auth hint; inline
   editor with validation; empty state. The default account is always one of the configured
@@ -402,11 +402,11 @@ Reload. The release assets (`proxy-router-extension-v<version>.zip` and `SHA256S
 are published at <https://github.com/sorbte/proxy-router/releases>.
 
 The options page also has an in-app check: **Help → Check for updates**. It calls the GitHub
-release API only when clicked (`CHECK_UPDATE`), compares the latest tag with the running
-version, shows the release notes and downloads the update package. Chrome / Edge do not let
-an unpacked extension replace its own files, so the downloaded package is then applied with
-the same stable-folder scripts (or by extracting it over the loaded folder) and a Reload;
-stored data is preserved.
+release API only when clicked, compares the latest tag with the running version and shows
+the release notes plus a link to the Release page; when the installed version is current it
+only says so. Chrome / Edge do not let an unpacked extension replace its own files, so the
+update package is downloaded from the Release page and applied with the same stable-folder
+scripts (or by extracting it over the loaded folder) and a Reload; stored data is preserved.
 
 ## Troubleshooting
 

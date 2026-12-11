@@ -95,14 +95,14 @@ accounts, site bindings, allowlist) stay the same, so nothing needs to be config
 .\scripts\install.ps1
 
 # or update from an offline package
-.\scripts\install.ps1 -Source .\proxy-router-extension-v1.1.0.zip
+.\scripts\install.ps1 -Source .\proxy-router-extension-v1.1.1.zip
 ```
 
 **Linux / macOS**
 
 ```bash
 ./scripts/install.sh                                                    # latest GitHub release
-./scripts/install.sh --source ./proxy-router-extension-v1.1.0.zip       # offline package
+./scripts/install.sh --source ./proxy-router-extension-v1.1.1.zip       # offline package
 ```
 
 The scripts download the latest release asset (or use the local zip), verify its SHA256,
@@ -111,11 +111,12 @@ replace the files in the stable folder and print the next step. Then open
 extension** — uninstalling clears its local settings.
 
 There is also an in-app check: **Settings → Help → Check for updates**. It queries the
-GitHub release API when you click it, compares versions, shows the release notes and can
-download the update package. Chrome / Edge still do not allow an unpacked extension to
-replace its own files, so after the download run the updater script (or extract the zip
-over the loaded folder) and click Reload; the extension ID and stored settings are
-preserved.
+GitHub release API when you click it, compares versions, shows the release notes and opens
+the GitHub Release page when a newer version exists; when the installed version is current
+it only says so. Chrome / Edge still do not allow an unpacked extension to replace its own
+files, so download the update package from the Release page, apply it with the updater
+script (or extract the zip over the loaded folder) and click Reload; the extension ID and
+stored settings are preserved.
 
 - Windows default folder: `%LOCALAPPDATA%\ProxyRouter`
 - Linux / macOS default folder: `${XDG_DATA_HOME:-$HOME/.local/share}/proxy-router`
