@@ -1088,6 +1088,59 @@ textarea.input {
   width: 15px;
 }
 
+/* ---- 悬浮滚动条（popup / options 共用，见 shared/scrollbar.js） ---------- */
+/* 滚动容器隐藏原生滚动条，用不占宽的浮层滑块显示位置；悬停 / 滚动时淡入。 */
+.hide-native-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.hide-native-scrollbar::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+.scroll-host {
+  position: relative;
+}
+
+.overlay-scroll {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  bottom: 2px;
+  width: 12px;
+  z-index: 30;
+}
+
+.overlay-scroll[hidden] {
+  display: none !important;
+}
+
+.overlay-scroll__thumb {
+  position: absolute;
+  right: 2px;
+  width: 6px;
+  min-height: 28px;
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: inset 1px 1px rgba(255, 255, 255, 0.55), inset -1px -1px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transition: opacity 120ms linear;
+  pointer-events: none;
+}
+
+.overlay-scroll.is-visible .overlay-scroll__thumb {
+  opacity: 1;
+}
+
+/* popup：滑块只覆盖标题栏与状态栏之间的正文区域 */
+body.desktop-popup .window.scroll-host > .overlay-scroll {
+  top: calc(var(--titlebar-h) + 2px);
+  right: 1px;
+  bottom: calc(var(--statusbar-h) + 2px);
+}
+
 /* ---- 选项页骨架 ---------------------------------------------------------- */
 .sidebar {
   width: 196px;
@@ -1458,21 +1511,27 @@ body.desktop-popup .window { width: 100%; }
 
 body.desktop-options {
   width: 100%;
-  min-height: 100vh;
-  height: auto;
+  height: 100vh;
+  min-height: 0;
   padding: 24px 26px;
   display: flex;
   align-items: stretch;
-  overflow: auto;
+  overflow: hidden;
   background: var(--color-desktop);
 }
 body.desktop-options > .window {
   width: 100%;
   max-width: 1180px;
   margin: 0 auto;
-  min-height: calc(100vh - 48px);
+  height: calc(100vh - 48px);
+  min-height: 0;
 }
-body.desktop-options .content { overflow: auto; }
+body.desktop-options .window__body--split {
+  min-height: 0;
+}
+body.desktop-options .content {
+  overflow-y: auto;
+}
 
 /* 站点绑定三选：以按钮呈现，视觉上仍是复古圆点选项 */
 .site-options {

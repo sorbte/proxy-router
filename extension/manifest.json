@@ -1,11 +1,20 @@
 {
   "manifest_version": 3,
   "name": "Proxy Router · 智能代理切换",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "一键切换 自动/直连/代理；支持多代理账户（含用户名密码认证）、站点绑定分流；HTTP / HTTPS / SOCKS5 代理。",
   "minimum_chrome_version": "120",
-  "permissions": ["proxy", "storage", "tabs", "webRequest", "webRequestAuthProvider"],
-  "host_permissions": ["http://*/*", "https://*/*"],
+  "permissions": [
+    "proxy",
+    "storage",
+    "tabs",
+    "webRequest",
+    "webRequestAuthProvider"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
   "background": {
     "service_worker": "src/background.js",
     "type": "module"

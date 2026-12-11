@@ -14,6 +14,7 @@ import {
   schemeLabel,
 } from '../lib/format.js';
 import { defaultAccountOf, findAccount, STORAGE_KEY } from '../lib/state.js';
+import { attachOverlayScrollbar } from '../shared/scrollbar.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -80,6 +81,30 @@ let state = null;
 let diagnostics = {};
 let editingAccountId = null;
 let toastTimer = null;
+const overlayScrollbars = [];
+
+/** 悬浮滚动条：主内容区、三个长列表与 PAC 预览共用同一套滚动条样式。 */
+function bindOverlayScrollbars() {
+  const content = document.querySelector('.content');
+  const split = document.querySelector('.window__body--split');
+  if (content && split) overlayScrollbars.push(attachOverlayScrollbar(content, split));
+
+  for (const id of ['accountList', 'bindingList', 'rulesList']) {
+    const list = document.getElementById(id);
+    if (list && list.parentElement) {
+      overlayScrollbars.push(attachOverlayScrollbar(list, list.parentElement));
+    }
+  }
+
+  const pac = document.getElementById('pacPreview');
+  if (pac && pac.parentElement) {
+    overlayScrollbars.push(attachOverlayScrollbar(pac, pac.parentElement));
+  }
+}
+
+function updateOverlayScrollbars() {
+  overlayScrollbars.forEach((bar) => bar.update());
+}
 
 const VIEWS = ['accounts', 'sites', 'rules', 'general'];
 
@@ -151,6 +176,7 @@ function showView(name) {
   });
   if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
   if (name === 'rules') renderRules();
+  updateOverlayScrollbars();
 }
 
 function bindViewLinks() {
@@ -689,6 +715,7 @@ function render() {
   if (els.bypassLocal) els.bypassLocal.checked = state.auto.bypassLocal !== false;
   renderPac();
   if (els.bindingAccount) els.bindingAccount.disabled = els.bindingAction.value !== 'proxy';
+  updateOverlayScrollbars();
 }
 
 /* ---------------- 数据操作 ---------------- */
@@ -1038,6 +1065,7 @@ function bindEvents() {
 /* ---------------- 启动 ---------------- */
 
 bindEvents();
+bindOverlayScrollbars();
 resetAccountForm();
 showView((location.hash || '#accounts').slice(1));
 

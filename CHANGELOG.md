@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-11
+
+### Fixed
+
+- **Options page height and scrolling.** The settings window now fills the viewport at a fixed
+  height instead of growing with its content, and the main content area scrolls internally.
+  Account, site-binding and allowlist lists are capped and scroll within their own box, so a
+  long allowlist keeps the add/import/export controls in view and the status bar stays put.
+- **Unified scrollbars.** The popup's hover-revealed overlay scrollbar is now shared by the
+  popup, the settings content area, the three lists and the PAC preview, so every scrollable
+  surface on both pages behaves and looks the same.
+- The PAC preview height now follows the window height (`clamp`) instead of a fixed 176 px.
+
 ## [1.0.0] - 2026-12-11
 
 First public release. Versioning restarts at 1.0.0 for the open-source repository; the

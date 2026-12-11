@@ -80,7 +80,7 @@
       <div class="titlebar">
         <svg class="titlebar__icon" aria-hidden="true"><use href="#i-logo" /></svg>
         <span class="titlebar__title">Proxy Router — 设置</span>
-        <span class="titlebar__meta" id="version">v1.0.0</span>
+        <span class="titlebar__meta" id="version">v1.0.1</span>
       </div>
 
       <div class="menubar" aria-label="应用菜单">
@@ -150,7 +150,7 @@
           </p>
         </aside>
 
-        <main class="content">
+        <main class="content hide-native-scrollbar">
           <!-- 视图：代理账户 -->
           <section class="options-view" data-view="accounts">
             <div class="page-head">
@@ -172,7 +172,7 @@
                 <span class="group__legend-note">默认账户用于自动模式清单与无绑定流量</span>
               </legend>
               <div class="group__body">
-                <div class="list" id="accountList"></div>
+                <div class="list-scroll"><div class="list hide-native-scrollbar" id="accountList"></div></div>
                 <div class="empty-state" id="accountEmpty" hidden>
                   <svg class="empty-state__icon" aria-hidden="true"><use href="#i-server" /></svg>
                   <h2 class="empty-state__title">还没有代理账户</h2>
@@ -252,7 +252,7 @@
                 <span class="group__legend-note">更具体的域名优先，站点绑定优先于清单</span>
               </legend>
               <div class="group__body">
-                <div class="list" id="bindingList"></div>
+                <div class="list-scroll"><div class="list hide-native-scrollbar" id="bindingList"></div></div>
                 <div class="empty-state" id="bindingEmpty" hidden>
                   <svg class="empty-state__icon" aria-hidden="true"><use href="#i-proxy" /></svg>
                   <h2 class="empty-state__title">还没有站点绑定</h2>
@@ -319,7 +319,7 @@
                 <span class="group__legend-note">一行一条，越具体的规则越优先</span>
               </legend>
               <div class="group__body">
-                <div class="list" id="rulesList"></div>
+                <div class="list-scroll"><div class="list hide-native-scrollbar" id="rulesList"></div></div>
                 <div class="empty-state" id="rulesEmpty" hidden>
                   <svg class="empty-state__icon" aria-hidden="true"><use href="#i-rules" /></svg>
                   <h2 class="empty-state__title">清单为空</h2>
@@ -438,7 +438,7 @@
                 <div class="divider"></div>
                 <details class="pac-details" open>
                   <summary>查看当前 PAC 脚本（站点绑定优先，按域名逐条判断）</summary>
-                  <pre class="pac-code" id="pacPreview">当前使用「直连」或「代理」且没有站点绑定，不需要 PAC 脚本。</pre>
+                  <div class="pac-code-wrap"><pre class="pac-code hide-native-scrollbar" id="pacPreview">当前使用「直连」或「代理」且没有站点绑定，不需要 PAC 脚本。</pre></div>
                 </details>
                 <div class="divider"></div>
                 <div class="row row--between">
@@ -454,7 +454,7 @@
       <div class="statusbar">
         <span class="statusbar__cell">当前：<strong id="statusMode">自动</strong></span>
         <span class="statusbar__cell statusbar__cell--grow" id="statusSummary">—</span>
-        <span class="statusbar__cell">v<span id="versionFooter">1.0.0</span> · Manifest V3</span>
+        <span class="statusbar__cell">v<span id="versionFooter">1.0.1</span> · Manifest V3</span>
       </div>
     </div>
 
@@ -499,7 +499,7 @@
             </svg>
             <div>
               <div class="dialog__brand-name">Proxy Router</div>
-              <div class="dialog__brand-meta" id="aboutVersion">v1.0.0 · Manifest V3 · Chrome / Edge 120+</div>
+              <div class="dialog__brand-meta" id="aboutVersion">v1.0.1 · Manifest V3 · Chrome / Edge 120+</div>
             </div>
           </div>
           <p class="dialog__text">智能代理切换扩展：全局三态、多代理账户、站点绑定分流与出口 IP 检测。</p>

@@ -310,6 +310,11 @@ not observe the temporary change.
 The interface is Simplified Chinese. Both pages share the same vintage-desktop component
 layer and use `aria-checked` / `role="radio"` semantics for the segmented controls.
 
+The settings window fills the viewport at a fixed height. Its main content area scrolls
+internally, and long lists (accounts, site bindings, allowlist) are capped and scroll inside
+their own box. The popup and the settings page share one hover-revealed overlay scrollbar
+(`extension/src/shared/scrollbar.js`), so every scrollable surface behaves the same.
+
 Popup (toolbar icon):
 
 - title bar with the current mode badge and version;

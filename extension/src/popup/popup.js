@@ -13,6 +13,7 @@ import {
 import { describeRoute, resolveRoute } from '../lib/route.js';
 import { bindingPatternForHost, matchBinding } from '../lib/pac.js';
 import { defaultAccountOf, findAccount, ownBinding, STORAGE_KEY } from '../lib/state.js';
+import { attachOverlayScrollbar } from '../shared/scrollbar.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -44,9 +45,12 @@ const els = {
   updatedAt: $('updatedAt'),
   refreshBtn: $('refreshBtn'),
   versionText: $('versionText'),
-  popupScroll: $('popupScroll'),
-  popupScrollThumb: $('popupScrollThumb'),
 };
+
+const popupScroller = els.normalView ? els.normalView.querySelector('.window__body') : null;
+const popupWindow = document.querySelector('.window');
+const overlayScrollbar =
+  popupScroller && popupWindow ? attachOverlayScrollbar(popupScroller, popupWindow) : null;
 
 let currentState = null;
 let diagnostics = {};
@@ -293,91 +297,13 @@ function render() {
     els.badge.textContent = '未配置';
     els.badge.dataset.mode = 'none';
     els.updatedAt.textContent = '未配置代理账户';
-    updatePopupScroll();
+    overlayScrollbar?.update();
     return;
   }
   setView('normal');
   renderGlobal();
   renderSite();
-  updatePopupScroll();
-}
-
-/* ---------------- 悬浮滚动条（不占宽、悬停 / 滚动时出现） ---------------- */
-
-let scrollPulseTimer = 0;
-
-function activeScroller() {
-  if (!els.normalView || els.normalView.hidden) return null;
-  return els.normalView.querySelector('.window__body');
-}
-
-function updatePopupScroll() {
-  if (!els.popupScroll || !els.popupScrollThumb) return;
-  const scroller = activeScroller();
-  if (!scroller) {
-    els.popupScroll.hidden = true;
-    els.popupScroll.classList.remove('is-visible');
-    return;
-  }
-  const overflow = scroller.scrollHeight - scroller.clientHeight;
-  if (overflow <= 2) {
-    els.popupScroll.hidden = true;
-    els.popupScroll.classList.remove('is-visible');
-    return;
-  }
-  els.popupScroll.hidden = false;
-  const track = els.popupScroll.clientHeight;
-  if (!track) return;
-  const thumbHeight = Math.max(28, Math.round((scroller.clientHeight / scroller.scrollHeight) * track));
-  const maxTop = Math.max(0, track - thumbHeight);
-  const ratio = overflow > 0 ? scroller.scrollTop / overflow : 0;
-  els.popupScrollThumb.style.height = `${thumbHeight}px`;
-  els.popupScrollThumb.style.transform = `translateY(${Math.round(maxTop * ratio)}px)`;
-}
-
-function showPopupScroll() {
-  if (!els.popupScroll || els.popupScroll.hidden) return;
-  clearTimeout(scrollPulseTimer);
-  els.popupScroll.classList.add('is-visible');
-}
-
-function hidePopupScrollSoon(delay = 900) {
-  clearTimeout(scrollPulseTimer);
-  scrollPulseTimer = setTimeout(() => {
-    if (els.popupScroll) els.popupScroll.classList.remove('is-visible');
-  }, delay);
-}
-
-function bindPopupScroll() {
-  const scroller = els.normalView ? els.normalView.querySelector('.window__body') : null;
-  if (scroller) {
-    scroller.addEventListener(
-      'scroll',
-      () => {
-        updatePopupScroll();
-        showPopupScroll();
-        hidePopupScrollSoon(900);
-      },
-      { passive: true },
-    );
-  }
-  if (els.popupScroll) {
-    els.popupScroll.addEventListener('mouseenter', showPopupScroll);
-    els.popupScroll.addEventListener('mouseleave', () => hidePopupScrollSoon(250));
-  }
-  window.addEventListener('resize', updatePopupScroll);
-  if (typeof ResizeObserver !== 'undefined' && els.normalView) {
-    new ResizeObserver(updatePopupScroll).observe(els.normalView);
-  }
-  if (typeof MutationObserver !== 'undefined' && els.normalView) {
-    new MutationObserver(updatePopupScroll).observe(els.normalView, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      characterData: true,
-    });
-  }
-  updatePopupScroll();
+  overlayScrollbar?.update();
 }
 
 /* ---------------- 数据刷新 ---------------- */
@@ -605,7 +531,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes[STORAGE_KEY]) refresh();
 });
 
-bindPopupScroll();
+overlayScrollbar?.update();
 
 try {
   const manifest = chrome.runtime.getManifest();

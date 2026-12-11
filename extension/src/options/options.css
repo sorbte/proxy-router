@@ -11,7 +11,29 @@
 }
 
 .content {
-  overflow: auto;
+  overflow-y: auto;
+}
+
+/* 长列表：限制高度并在列表内部滚动，滚动条由 shared/scrollbar.js 统一渲染 */
+.list-scroll {
+  position: relative;
+  min-height: 0;
+}
+
+#accountList,
+#bindingList,
+#rulesList {
+  max-height: clamp(200px, 46vh, 520px);
+  overflow-y: auto;
+}
+
+.pac-code-wrap {
+  position: relative;
+}
+
+.pac-code-wrap .pac-code {
+  max-height: clamp(140px, 22vh, 240px);
+  overflow-y: auto;
 }
 
 /* 模式卡用 button 承载：这里只覆盖原生按钮外观，选中/焦点态由 ui.css 的 [aria-checked] 规则负责 */
@@ -94,10 +116,20 @@
   body.desktop-options {
     padding: 10px;
   }
-  body.desktop-options .window {
-    min-height: calc(100vh - 20px);
+  body.desktop-options > .window {
+    height: calc(100vh - 20px);
   }
   .sidebar {
     width: 168px;
+  }
+}
+
+/* 窗口较矮时减少桌面留白，保证内容区仍有可用高度 */
+@media (max-height: 640px) {
+  body.desktop-options {
+    padding: 12px 16px;
+  }
+  body.desktop-options > .window {
+    height: calc(100vh - 24px);
   }
 }
