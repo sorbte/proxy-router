@@ -69,17 +69,19 @@ Chrome / Edge 不会自动更新“已解压”的扩展。因此 Proxy Router �
 .\scripts\install.ps1
 
 # 或使用离线包更新
-.\scripts\install.ps1 -Source .\proxy-router-extension-v1.0.1.zip
+.\scripts\install.ps1 -Source .\proxy-router-extension-v1.1.0.zip
 ```
 
 **Linux / macOS**
 
 ```bash
 ./scripts/install.sh                                                    # GitHub 最新 Release
-./scripts/install.sh --source ./proxy-router-extension-v1.0.1.zip       # 离线包
+./scripts/install.sh --source ./proxy-router-extension-v1.1.0.zip       # 离线包
 ```
 
 脚本会下载最新 Release 附件（或使用本地 zip），校验 SHA256，替换固定目录中的文件，并打印下一步操作。之后打开 `chrome://extensions`，对 Proxy Router 点 **重新加载**。**不要“移除/卸载”扩展**——卸载会清空扩展的本地设置。
+
+扩展内也提供入口：**设置 → 帮助 → 检查更新**。点击后会访问 GitHub Release API、比较版本、显示更新日志，并可一键下载更新包。Chrome / Edge 仍不允许已解压扩展替换自身文件，因此下载后请运行更新脚本（或把 zip 解压覆盖到当前加载目录），再点重新加载；扩展 ID 与已保存的设置都会保留。
 
 - Windows 默认目录：`%LOCALAPPDATA%\ProxyRouter`
 - Linux / macOS 默认目录：`${XDG_DATA_HOME:-$HOME/.local/share}/proxy-router`
@@ -135,6 +137,7 @@ Chromium 要求 PAC 数据为纯 ASCII，因此非 ASCII 规则在编译前会�
 - 扩展请求 `proxy`、`storage`、`tabs`、`webRequest` 与 `webRequestAuthProvider` 权限，以及 `http://*/*` 和 `https://*/*` 主机权限。`webRequest` 监听器只应答代理认证挑战（`isProxy`），不读取也不修改页面内容。
 - 账户、绑定与规则保存在 `chrome.storage.local` 中，该存储不会同步。代理密码以明文形式保存在这一本地存储中。凭据只会发送给发起认证挑战的已配置代理，不会同步、上传或提供给任何其他方。
 - 出口 IP 检测会访问公共 IP 回显服务（ipinfo.io、icanhazip.com、ifconfig.me、ip-api.com），返回内容只有请求方 IP。检测仅在按下按钮时执行。
+- **帮助 → 检查更新** 只在你点击时访问 `api.github.com`，不会发送账户或浏览数据；这是扩展除出口检测外的唯一外部请求。
 - PAC 脚本内联生成，不加载远程代码，符合 MV3 要求。
 - `server/` 中的代理服务器仅供手动测试与开发使用。它是真实的代理：安装脚本在没有显式来源白名单时会拒绝运行，并且绝不应将其暴露为开放中继。
 

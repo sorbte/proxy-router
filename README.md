@@ -95,20 +95,27 @@ accounts, site bindings, allowlist) stay the same, so nothing needs to be config
 .\scripts\install.ps1
 
 # or update from an offline package
-.\scripts\install.ps1 -Source .\proxy-router-extension-v1.0.1.zip
+.\scripts\install.ps1 -Source .\proxy-router-extension-v1.1.0.zip
 ```
 
 **Linux / macOS**
 
 ```bash
 ./scripts/install.sh                                                    # latest GitHub release
-./scripts/install.sh --source ./proxy-router-extension-v1.0.1.zip       # offline package
+./scripts/install.sh --source ./proxy-router-extension-v1.1.0.zip       # offline package
 ```
 
 The scripts download the latest release asset (or use the local zip), verify its SHA256,
 replace the files in the stable folder and print the next step. Then open
 `chrome://extensions` and click **Reload** on Proxy Router. **Do not remove/uninstall the
 extension** — uninstalling clears its local settings.
+
+There is also an in-app check: **Settings → Help → Check for updates**. It queries the
+GitHub release API when you click it, compares versions, shows the release notes and can
+download the update package. Chrome / Edge still do not allow an unpacked extension to
+replace its own files, so after the download run the updater script (or extract the zip
+over the loaded folder) and click Reload; the extension ID and stored settings are
+preserved.
 
 - Windows default folder: `%LOCALAPPDATA%\ProxyRouter`
 - Linux / macOS default folder: `${XDG_DATA_HOME:-$HOME/.local/share}/proxy-router`
@@ -190,6 +197,8 @@ the whole PAC script.
   uploaded or shared with any other party.
 - Exit IP checks contact public IP-echo services (ipinfo.io, icanhazip.com, ifconfig.me,
   ip-api.com) and only receive the requesting IP. They run when you press the button.
+- **Help → Check for updates** contacts `api.github.com` only when you click it; it sends no
+  account or browsing data. This is the only other outbound request the extension makes.
 - The PAC script is generated inline. No remote code is loaded, in line with MV3.
 - The test proxy server in `server/` is for development only. It is a real proxy: the
   installer refuses to run without an explicit source allowlist, and it should never be

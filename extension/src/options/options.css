@@ -111,6 +111,31 @@
   color: var(--color-primary);
 }
 
+/* 检查更新对话框 */
+.update-versions {
+  display: flex;
+  gap: 18px;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.update-versions strong {
+  color: var(--color-text);
+}
+
+.update-notes {
+  max-height: 150px;
+  overflow: hidden;
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  line-height: 1.55;
+  background: var(--color-field);
+  box-shadow: var(--bevel-field);
+  padding: 6px 8px;
+  color: var(--color-muted);
+}
+
 /* 视口较窄时让侧栏与内容并排仍可用 */
 @media (max-width: 980px) {
   body.desktop-options {

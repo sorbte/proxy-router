@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-12
+
+### Added
+
+- **In-app update check.** Settings → Help → Check for updates queries the latest GitHub
+  Release only when clicked, compares it with the running version, shows the release notes
+  and can download the update package in one click. Chrome / Edge still do not allow an
+  unpacked extension to replace its own files, so the downloaded package is applied with the
+  install/update scripts (or by extracting it over the loaded folder) and a Reload; the
+  extension ID and `chrome.storage.local` data are preserved.
+
+### Changed
+
+- Version 1.1.0. The update check is the only additional outbound request, and it runs only
+  on the user's click.
+
 ## [1.0.1] - 2026-12-11
 
 ### Fixed

@@ -69,6 +69,7 @@ jobs:
             'src/popup/popup.html',
             'src/options/options.html',
             'src/lib/pac.js',
+            'src/lib/update.js',
             'src/shared/ui.css',
             'src/shared/scrollbar.js',
           ];

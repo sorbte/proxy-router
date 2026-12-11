@@ -14,6 +14,7 @@ import {
   schemeLabel,
 } from '../lib/format.js';
 import { defaultAccountOf, findAccount, STORAGE_KEY } from '../lib/state.js';
+import { RELEASES_PAGE } from '../lib/update.js';
 import { attachOverlayScrollbar } from '../shared/scrollbar.js';
 
 const $ = (id) => document.getElementById(id);
@@ -74,6 +75,13 @@ const els = {
   pacPreview: $('pacPreview'),
   resetBtn: $('resetBtn'),
   aboutVersion: $('aboutVersion'),
+  updateCurrent: $('updateCurrent'),
+  updateLatest: $('updateLatest'),
+  updateMessage: $('updateMessage'),
+  updateNotes: $('updateNotes'),
+  updateHint: $('updateHint'),
+  updateDownloadBtn: $('updateDownloadBtn'),
+  updateReleaseBtn: $('updateReleaseBtn'),
   toast: $('toast'),
 };
 
@@ -949,6 +957,75 @@ async function confirmResetAll() {
   }
 }
 
+async function checkForUpdate() {
+  toast('正在检查更新…');
+  try {
+    const res = await send({ type: 'CHECK_UPDATE' });
+    if (!res || !res.ok) {
+      toast((res && res.error) || '检查更新失败', true);
+      return;
+    }
+    els.updateCurrent.textContent = `v${res.current}`;
+    els.updateLatest.textContent = res.latest ? `v${res.latest}` : '—';
+    els.updateDownloadBtn.dataset.url = res.downloadUrl || '';
+    els.updateReleaseBtn.dataset.url = res.releaseUrl || RELEASES_PAGE;
+
+    if (res.hasUpdate) {
+      els.updateMessage.textContent = `发现新版本 v${res.latest}${res.releaseName ? `（${res.releaseName}）` : ''}`;
+      els.updateNotes.textContent = String(res.notes || '').slice(0, 1200);
+      els.updateNotes.hidden = !res.notes;
+      els.updateHint.hidden = false;
+      els.updateDownloadBtn.hidden = !res.downloadUrl;
+      els.updateReleaseBtn.hidden = false;
+    } else {
+      els.updateMessage.textContent = `已是最新版本 v${res.current}`;
+      els.updateNotes.hidden = true;
+      els.updateHint.hidden = true;
+      els.updateDownloadBtn.hidden = true;
+      els.updateReleaseBtn.hidden = false;
+    }
+    openDialog('update');
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+async function downloadUpdatePackage() {
+  const url = els.updateDownloadBtn.dataset.url || '';
+  if (!url) return;
+  const label = els.updateDownloadBtn.textContent;
+  els.updateDownloadBtn.disabled = true;
+  els.updateDownloadBtn.textContent = '正在下载…';
+  try {
+    const response = await fetch(url, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const blob = await response.blob();
+    const disposition = response.headers.get('content-disposition') || '';
+    const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
+    const filename = match
+      ? decodeURIComponent(match[1])
+      : url.split('/').pop() || 'proxy-router-extension.zip';
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 15000);
+    toast(`已下载 ${filename}，请运行更新脚本后重新加载扩展`);
+  } catch (err) {
+    toast('下载更新包失败：' + err.message, true);
+  } finally {
+    els.updateDownloadBtn.disabled = false;
+    els.updateDownloadBtn.textContent = label;
+  }
+}
+
+function openReleasePage() {
+  chrome.tabs.create({ url: els.updateReleaseBtn.dataset.url || RELEASES_PAGE });
+}
+
 function showPac() {
   showView('general');
   const details = document.querySelector('.pac-details');
@@ -965,6 +1042,7 @@ const actions = {
   'show-pac': showPac,
   reset: resetAll,
   'confirm-reset': confirmResetAll,
+  'check-update': checkForUpdate,
   'new-account': () => {
     showView('accounts');
     els.accountName.focus();
@@ -1036,6 +1114,8 @@ function bindEvents() {
 
   els.bypassLocal.addEventListener('change', saveAutoOptions);
   els.resetBtn.addEventListener('click', resetAll);
+  els.updateDownloadBtn.addEventListener('click', downloadUpdatePackage);
+  els.updateReleaseBtn.addEventListener('click', openReleasePage);
 
   document.addEventListener('click', (event) => {
     const target = event.target.closest('[data-action]');

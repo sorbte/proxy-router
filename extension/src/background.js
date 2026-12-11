@@ -32,6 +32,12 @@ import {
 import { levelOfControlText } from './lib/format.js';
 import { createSerialQueue } from './lib/serial.js';
 import { effectiveModeId, resolveRoute } from './lib/route.js';
+import {
+  LATEST_RELEASE_API,
+  RELEASES_PAGE,
+  isNewerVersion,
+  pickExtensionAsset,
+} from './lib/update.js';
 
 /** @type {object|null} */
 let cachedState = null;
@@ -426,6 +432,40 @@ function parseProbe(text, probe) {
   return (ipv4 && ipv4[0]) || (ipv6 && ipv6[0]) || '';
 }
 
+/** 检查 GitHub 最新 Release；只返回元信息，更新包由设置页下载。 */
+async function checkForUpdates() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch(LATEST_RELEASE_API, {
+      headers: { Accept: 'application/vnd.github+json' },
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`GitHub HTTP ${response.status}`);
+    const release = await response.json();
+    const current = chrome.runtime.getManifest().version;
+    const latest = String(release.tag_name || '').replace(/^v/i, '');
+    const asset = pickExtensionAsset(release.assets || []);
+    return {
+      ok: true,
+      current,
+      latest,
+      hasUpdate: isNewerVersion(latest, current),
+      releaseName: typeof release.name === 'string' ? release.name : '',
+      releaseUrl: typeof release.html_url === 'string' ? release.html_url : RELEASES_PAGE,
+      downloadUrl: asset && typeof asset.browser_download_url === 'string' ? asset.browser_download_url : '',
+      notes: typeof release.body === 'string' ? release.body.slice(0, 4000) : '',
+    };
+  } catch (err) {
+    const message =
+      err && err.name === 'AbortError' ? '请求超时（12 秒）' : err && err.message ? err.message : String(err);
+    return { ok: false, error: '检查更新失败：' + message };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** 浏览器启动 / 扩展安装 / SW 唤醒时的自愈逻辑。 */
 async function reconcile(reason) {
   const stored = await chrome.storage.local.get(STORAGE_KEY);
@@ -643,6 +683,10 @@ async function handleMessage(message) {
       // 带当前站点域名时，按“站点实际路由（绑定优先）”做实时出口检测；
       // 否则退化为全局探针检测。
       return host ? enqueue(() => testExitForSite(host)) : testExit();
+    }
+
+    case 'CHECK_UPDATE': {
+      return checkForUpdates();
     }
 
     default:
