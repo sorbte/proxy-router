@@ -27,6 +27,15 @@ All notable changes to this project are documented here. The format follows
 - The icon generator is now a dependency-free Node script (`scripts/make_icons.mjs`,
   `npm run icons`) instead of the previous Pillow-based Python script.
 
+### Added
+
+- **Stable-folder updates.** `scripts/install.ps1` (Windows) and `scripts/install.sh`
+  (Linux / macOS) install the extension into a fixed folder and update it later from the
+  latest GitHub release or from an offline package, verifying SHA256. Files are replaced in
+  place, so the extension ID and `chrome.storage.local` data survive the update; only a
+  Reload in `chrome://extensions` is needed. The README and manual document the workflow,
+  including how to point the first run at an existing install folder to keep its data.
+
 ## [1.0.0] - 2026-12-11
 
 First public release. Versioning restarts at 1.0.0 for the open-source repository; the

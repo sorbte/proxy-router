@@ -55,6 +55,40 @@ cd proxy-router
 
 可选：`npm run pack` 会在 `dist/proxy-router-extension-v<version>/` 中生成一份可直接加载的副本。
 
+## 更新（保留设置）
+
+Chrome / Edge 不会自动更新“已解压”的扩展。因此 Proxy Router 采用**固定目录更新**：首次安装到一个固定文件夹，之后只替换该文件夹里的文件并点 **重新加载**。扩展 ID 与 `chrome.storage.local`（代理账户、站点绑定、自动模式清单）保持不变，不需要重新配置。
+
+**Windows**
+
+```powershell
+# 首次安装；随后在 chrome://extensions 里加载脚本打印出的目录
+.\scripts\install.ps1
+
+# 后续更新：GitHub 最新 Release
+.\scripts\install.ps1
+
+# 或使用离线包更新
+.\scripts\install.ps1 -Source .\proxy-router-extension-v1.0.1.zip
+```
+
+**Linux / macOS**
+
+```bash
+./scripts/install.sh                                                    # GitHub 最新 Release
+./scripts/install.sh --source ./proxy-router-extension-v1.0.1.zip       # 离线包
+```
+
+脚本会下载最新 Release 附件（或使用本地 zip），校验 SHA256，替换固定目录中的文件，并打印下一步操作。之后打开 `chrome://extensions`，对 Proxy Router 点 **重新加载**。**不要“移除/卸载”扩展**——卸载会清空扩展的本地设置。
+
+- Windows 默认目录：`%LOCALAPPDATA%\ProxyRouter`
+- Linux / macOS 默认目录：`${XDG_DATA_HOME:-$HOME/.local/share}/proxy-router`
+
+如果你之前是从其它目录加载的扩展，首次运行时可把该目录传给脚本（`-InstallDir` / `--dir`）；目录路径不变，现有数据就能保留。
+
+**手动更新**：用新版本文件覆盖你最初加载的那个目录（保持目录路径不变），然后在 `chrome://extensions` 点重新加载即可；把 Release zip 解压覆盖到同一目录也可以。
+Release 与附件：<https://github.com/sorbte/proxy-router/releases>
+
 ## 使用说明
 
 扩展界面为**简体中文**。以下小节描述界面上的各个区域。
@@ -124,7 +158,7 @@ proxy-router/
 │       ├── options/         # 设置页（四个视图）
 │       └── shared/          # 设计令牌与组件样式
 ├── server/                  # 可选的手动测试用代理服务器（Python 标准库）
-├── scripts/                 # 语法检查、图标生成、扩展打包
+├── scripts/                 # 安装/更新脚本、语法检查、图标生成、扩展打包
 ├── docs/                    # 完整手册
 ├── .github/workflows/       # CI
 ├── package.json

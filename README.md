@@ -78,6 +78,48 @@ account. Adding the first account makes it the default and enables Auto and Prox
 Optional: `npm run pack` builds a loadable copy in
 `dist/proxy-router-extension-v<version>/`.
 
+## Updating (keep your settings)
+
+Chrome / Edge do not auto-update unpacked extensions. Proxy Router therefore supports a
+**stable-folder update**: install once into a fixed folder, then replace the files in that
+folder and click **Reload**. The extension ID and its `chrome.storage.local` data (proxy
+accounts, site bindings, allowlist) stay the same, so nothing needs to be configured again.
+
+**Windows**
+
+```powershell
+# one-time install; then load the printed folder once in chrome://extensions
+.\scripts\install.ps1
+
+# later updates: latest GitHub release
+.\scripts\install.ps1
+
+# or update from an offline package
+.\scripts\install.ps1 -Source .\proxy-router-extension-v1.0.1.zip
+```
+
+**Linux / macOS**
+
+```bash
+./scripts/install.sh                                                    # latest GitHub release
+./scripts/install.sh --source ./proxy-router-extension-v1.0.1.zip       # offline package
+```
+
+The scripts download the latest release asset (or use the local zip), verify its SHA256,
+replace the files in the stable folder and print the next step. Then open
+`chrome://extensions` and click **Reload** on Proxy Router. **Do not remove/uninstall the
+extension** — uninstalling clears its local settings.
+
+- Windows default folder: `%LOCALAPPDATA%\ProxyRouter`
+- Linux / macOS default folder: `${XDG_DATA_HOME:-$HOME/.local/share}/proxy-router`
+
+If you already loaded the extension from another folder, pass that folder on the first run
+(`-InstallDir` / `--dir`); the folder path stays unchanged, so the current data is kept.
+
+**Manual update:** replace the files inside the folder you originally loaded (keep the
+folder path) and click Reload. Extracting a release zip over the same folder is enough.
+Releases and assets: <https://github.com/sorbte/proxy-router/releases>
+
 ## Usage
 
 The extension interface is **Simplified Chinese**. Labels below are quoted as they appear
@@ -176,7 +218,7 @@ proxy-router/
 │       ├── options/         # settings page (four views)
 │       └── shared/          # design tokens and component styles
 ├── server/                  # optional proxy server for manual testing (Python standard library)
-├── scripts/                 # syntax check, icon generator, extension packaging
+├── scripts/                 # installer/update scripts, syntax check, icon generator, packaging
 ├── docs/                    # full manual
 ├── .github/workflows/       # CI
 ├── package.json

@@ -14,6 +14,7 @@ authentication and exit-IP paths, permissions, and how to troubleshoot it.
 - [Exit IP check](#exit-ip-check)
 - [User interface](#user-interface)
 - [Permissions](#permissions)
+- [Installation and updates](#installation-and-updates)
 - [Troubleshooting](#troubleshooting)
 - [Known limitations](#known-limitations)
 
@@ -370,6 +371,32 @@ assembled (account option lists) escape the interpolated values.
 
 `minimum_chrome_version` is `120`. The extension does not request `nativeMessaging`,
 `debugger`, `cookies`, `history` or `<all_urls>` web access beyond HTTP(S).
+
+## Installation and updates
+
+Chrome / Edge derive the ID of an unpacked extension from the folder it was loaded from, and
+`chrome.storage.local` is keyed by that ID. Loading a new version from a **different**
+folder therefore creates a new extension with empty storage — the usual reason accounts,
+site bindings and allowlist entries appear to be lost after an update.
+
+The supported workflow keeps one **stable folder**:
+
+1. First install: `scripts/install.ps1` (Windows) or `scripts/install.sh` (Linux / macOS)
+   creates the folder (`%LOCALAPPDATA%\ProxyRouter` or
+   `${XDG_DATA_HOME:-$HOME/.local/share}/proxy-router`), downloads the latest release (or
+   uses a local zip with `-Source` / `--source`) and verifies its SHA256. Load that folder
+   once with **Load unpacked**.
+2. Later updates: run the same script. It replaces the files inside the same folder and
+   tells you to click **Reload** in `chrome://extensions`. The folder path — and therefore
+   the extension ID and stored data — does not change.
+
+Do not remove/uninstall the extension when updating: uninstall clears its local storage.
+If the extension was previously loaded from another folder, pass that folder to the first
+run (`-InstallDir` / `--dir`) so its data is preserved.
+
+Manual update: extract the release zip over the folder that is already loaded and click
+Reload. The release assets (`proxy-router-extension-v<version>.zip` and `SHA256SUMS.txt`)
+are published at <https://github.com/sorbte/proxy-router/releases>.
 
 ## Troubleshooting
 
