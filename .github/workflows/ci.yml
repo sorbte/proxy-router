@@ -1,0 +1,63 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Syntax check the extension and scripts
+        run: npm run check
+      - name: Syntax check the Python and shell tooling
+        run: |
+          python3 - <<'PY'
+          import ast
+          import pathlib
+          for path in ['server/proxyd.py', 'scripts/make_icons.py']:
+              ast.parse(pathlib.Path(path).read_text(encoding='utf-8'))
+              print(f'{path}: syntax ok')
+          PY
+          bash -n server/install.sh
+          echo 'install.sh: syntax ok'
+      - name: Build the extension
+        run: npm run pack
+      - name: Verify the build
+        shell: bash
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const manifest = JSON.parse(fs.readFileSync('extension/manifest.json', 'utf8'));
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          if (manifest.version !== pkg.version) {
+            throw new Error(`version mismatch: manifest ${manifest.version}, package ${pkg.version}`);
+          }
+          if (manifest.manifest_version !== 3) throw new Error('manifest is not MV3');
+          const out = path.join('dist', `proxy-router-extension-v${manifest.version}`);
+          const required = [
+            'manifest.json',
+            'icons/icon16.png',
+            'icons/icon32.png',
+            'icons/icon48.png',
+            'icons/icon128.png',
+            'src/background.js',
+            'src/popup/popup.html',
+            'src/options/options.html',
+            'src/lib/pac.js',
+            'src/shared/ui.css',
+          ];
+          const missing = required.filter((file) => !fs.existsSync(path.join(out, file)));
+          if (missing.length) throw new Error(`missing from the build: ${missing.join(', ')}`);
+          console.log(`build ok: ${out}`);
+          NODE

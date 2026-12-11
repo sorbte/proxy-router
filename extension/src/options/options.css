@@ -1,0 +1,103 @@
+/* Options 实现层：视图切换、可点击模式卡与列表行 */
+.options-view {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.options-view[hidden] {
+  display: none !important;
+}
+
+.content {
+  overflow: auto;
+}
+
+/* 模式卡用 button 承载：这里只覆盖原生按钮外观，选中/焦点态由 ui.css 的 [aria-checked] 规则负责 */
+.mode-card {
+  appearance: none;
+  border: 0;
+  font-family: var(--font-sans);
+  color: var(--color-text);
+  text-align: left;
+}
+
+.list {
+  min-height: 34px;
+}
+
+.field-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.field-inline .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.field-inline .btn {
+  flex: none;
+}
+
+.account-item,
+.binding-item {
+  padding: 5px 6px;
+  min-height: 44px;
+}
+
+.account-item + .account-item,
+.binding-item + .binding-item {
+  border-top: 1px solid var(--color-list-rule);
+}
+
+.account-item .list-title .badge-default {
+  flex: none;
+}
+
+/* 规则清单 */
+#rulesList .rule-row {
+  min-height: 42px;
+}
+
+#rulesFeedback {
+  margin-top: 2px;
+}
+
+#batchRules {
+  min-width: 0;
+}
+
+/* 导航当前项 */
+.nav__item[aria-current='page'] {
+  background: var(--color-primary);
+  color: var(--color-primary-ink);
+  font-weight: 700;
+}
+
+/* 顶部状态条与页头计数 */
+#statusSummary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 关于对话框标识 */
+.dialog__brand svg {
+  color: var(--color-primary);
+}
+
+/* 视口较窄时让侧栏与内容并排仍可用 */
+@media (max-width: 980px) {
+  body.desktop-options {
+    padding: 10px;
+  }
+  body.desktop-options .window {
+    min-height: calc(100vh - 20px);
+  }
+  .sidebar {
+    width: 168px;
+  }
+}

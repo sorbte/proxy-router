@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Proxy Router · 设置</title>
+    <link rel="stylesheet" href="../shared/tokens.css" />
+    <link rel="stylesheet" href="../shared/ui.css" />
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body class="desktop-options">
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <symbol id="i-logo" viewBox="0 0 16 16">
+          <g fill="currentColor">
+            <rect x="1" y="10" width="4" height="4" />
+            <rect x="5" y="11" width="3" height="2" />
+            <rect x="7" y="4" width="2" height="9" />
+            <rect x="7" y="4" width="3" height="2" />
+            <polygon points="10,2 10,8 15,5" />
+          </g>
+        </symbol>
+        <symbol id="i-server" viewBox="0 0 16 16">
+          <g fill="currentColor">
+            <rect x="2" y="3" width="12" height="2" />
+            <rect x="2" y="5" width="2" height="2" />
+            <rect x="12" y="5" width="2" height="2" />
+            <rect x="6" y="5" width="2" height="2" />
+            <rect x="2" y="8" width="12" height="2" />
+            <rect x="2" y="10" width="2" height="2" />
+            <rect x="12" y="10" width="2" height="2" />
+            <rect x="6" y="10" width="2" height="2" />
+            <rect x="2" y="13" width="12" height="2" />
+          </g>
+        </symbol>
+        <symbol id="i-proxy" viewBox="0 0 16 16">
+          <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="butt">
+            <circle cx="8" cy="8" r="5.6" />
+            <path d="M2.4 8h11.2" />
+            <ellipse cx="8" cy="8" rx="2.7" ry="5.6" />
+          </g>
+        </symbol>
+        <symbol id="i-rules" viewBox="0 0 16 16">
+          <g fill="currentColor">
+            <rect x="2" y="3" width="2" height="2" />
+            <rect x="6" y="3" width="8" height="2" />
+            <rect x="2" y="7" width="2" height="2" />
+            <rect x="6" y="7" width="8" height="2" />
+            <rect x="2" y="11" width="2" height="2" />
+            <rect x="6" y="11" width="5" height="2" />
+          </g>
+        </symbol>
+        <symbol id="i-settings" viewBox="0 0 16 16">
+          <g fill="currentColor">
+            <rect x="2" y="3" width="12" height="2" />
+            <rect x="2" y="7" width="12" height="2" />
+            <rect x="2" y="11" width="12" height="2" />
+            <rect x="7" y="1" width="4" height="4" />
+            <rect x="3" y="5" width="4" height="4" />
+            <rect x="8" y="9" width="4" height="4" />
+          </g>
+        </symbol>
+        <symbol id="i-alert" viewBox="0 0 16 16">
+          <g fill="currentColor">
+            <rect x="2" y="2" width="12" height="2" />
+            <rect x="2" y="12" width="12" height="2" />
+            <rect x="2" y="4" width="2" height="8" />
+            <rect x="12" y="4" width="2" height="8" />
+            <rect x="7" y="5" width="2" height="4" />
+            <rect x="7" y="10" width="2" height="2" />
+          </g>
+        </symbol>
+        <symbol id="i-check" viewBox="0 0 16 16">
+          <path d="M2 8l3 3 7-7" stroke="currentColor" stroke-width="2" fill="none" />
+        </symbol>
+      </defs>
+    </svg>
+
+    <div class="window window--fill">
+      <div class="titlebar">
+        <svg class="titlebar__icon" aria-hidden="true"><use href="#i-logo" /></svg>
+        <span class="titlebar__title">Proxy Router — 设置</span>
+        <span class="titlebar__meta" id="version">v1.0.0</span>
+      </div>
+
+      <div class="menubar" aria-label="应用菜单">
+        <div class="menubar__menu">
+          <button type="button" class="menubar__item" data-menu="file" aria-haspopup="true" aria-expanded="false">文件</button>
+          <div class="menu" data-menu-panel="file" role="menu" hidden>
+            <button type="button" class="menu__item" role="menuitem" data-action="refresh">刷新状态</button>
+            <button type="button" class="menu__item" role="menuitem" data-action="show-pac">查看当前 PAC 脚本</button>
+            <div class="menu__sep" role="separator"></div>
+            <button type="button" class="menu__item" role="menuitem" data-action="reset">恢复默认设置…</button>
+          </div>
+        </div>
+        <div class="menubar__menu">
+          <button type="button" class="menubar__item" data-menu="edit" aria-haspopup="true" aria-expanded="false">编辑</button>
+          <div class="menu" data-menu-panel="edit" role="menu" hidden>
+            <button type="button" class="menu__item" role="menuitem" data-action="new-account">新建代理账户</button>
+            <button type="button" class="menu__item" role="menuitem" data-action="clear-account-form">清空添加表单</button>
+            <div class="menu__sep" role="separator"></div>
+            <button type="button" class="menu__item" role="menuitem" data-action="import-rules">导入清单…</button>
+            <button type="button" class="menu__item" role="menuitem" data-action="export-rules">导出清单…</button>
+          </div>
+        </div>
+        <div class="menubar__menu">
+          <button type="button" class="menubar__item" data-menu="view" aria-haspopup="true" aria-expanded="false">视图</button>
+          <div class="menu" data-menu-panel="view" role="menu" hidden>
+            <button type="button" class="menu__item" role="menuitem" data-goto-view="accounts">代理账户</button>
+            <button type="button" class="menu__item" role="menuitem" data-goto-view="sites">站点绑定</button>
+            <button type="button" class="menu__item" role="menuitem" data-goto-view="rules">自动模式清单</button>
+            <button type="button" class="menu__item" role="menuitem" data-goto-view="general">全局与高级</button>
+          </div>
+        </div>
+        <div class="menubar__menu">
+          <button type="button" class="menubar__item" data-menu="help" aria-haspopup="true" aria-expanded="false">帮助</button>
+          <div class="menu" data-menu-panel="help" role="menu" hidden>
+            <button type="button" class="menu__item" role="menuitem" data-action="help">使用说明<span class="menu__shortcut">F1</span></button>
+            <button type="button" class="menu__item" role="menuitem" data-action="about">关于 Proxy Router</button>
+          </div>
+        </div>
+        <span class="menubar__spacer"></span>
+        <span class="menubar__note">更改即时保存并生效</span>
+      </div>
+
+      <div class="window__body window__body--split">
+        <aside class="sidebar">
+          <span class="sidebar__title">设置项</span>
+          <nav class="nav" aria-label="设置项">
+            <a class="nav__item" href="#accounts" data-view-link="accounts">
+              <svg class="icon" aria-hidden="true"><use href="#i-server" /></svg>
+              代理账户
+            </a>
+            <a class="nav__item" href="#sites" data-view-link="sites">
+              <svg class="icon" aria-hidden="true"><use href="#i-proxy" /></svg>
+              站点绑定
+            </a>
+            <a class="nav__item" href="#rules" data-view-link="rules">
+              <svg class="icon" aria-hidden="true"><use href="#i-rules" /></svg>
+              自动模式清单
+            </a>
+            <a class="nav__item" href="#general" data-view-link="general">
+              <svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg>
+              全局与高级
+            </a>
+          </nav>
+          <p class="nav__note">
+            站点绑定优先于全局模式；更具体的域名优先。<br />
+            凭据只保存在本机，不会上传。
+          </p>
+        </aside>
+
+        <main class="content">
+          <!-- 视图：代理账户 -->
+          <section class="options-view" data-view="accounts">
+            <div class="page-head">
+              <h1 class="page-head__title">代理账户</h1>
+              <p class="page-head__sub">HTTP / HTTPS / SOCKS5 多账户，指定其一作为默认账户</p>
+              <span class="spacer"></span>
+              <button type="button" class="btn btn--sm" data-action="refresh">刷新</button>
+              <span class="chip"><strong id="accountCount">0</strong>&nbsp;个账户</span>
+            </div>
+
+            <div class="alert" id="statusError" hidden role="alert">
+              <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+              <div><span id="statusErrorText"></span></div>
+            </div>
+
+            <fieldset class="group">
+              <legend class="group__legend">
+                账户列表
+                <span class="group__legend-note">默认账户用于自动模式清单与无绑定流量</span>
+              </legend>
+              <div class="group__body">
+                <div class="list" id="accountList"></div>
+                <div class="empty-state" id="accountEmpty" hidden>
+                  <svg class="empty-state__icon" aria-hidden="true"><use href="#i-server" /></svg>
+                  <h2 class="empty-state__title">还没有代理账户</h2>
+                  <p class="empty-state__text">
+                    添加第一个 HTTP / HTTPS / SOCKS5 代理账户后，才能设置默认账户、站点绑定与自动模式清单。
+                    在添加之前，所有流量都会直连。
+                  </p>
+                  <div class="empty-state__actions">
+                    <button type="button" class="btn btn--primary" data-action="new-account">添加第一个账户</button>
+                  </div>
+                </div>
+              </div>
+            </fieldset>
+
+            <fieldset class="group">
+              <legend class="group__legend">
+                <span id="accountEditorTitle">添加账户</span>
+                <span class="group__legend-note">保存后立即可用于站点绑定</span>
+              </legend>
+              <div class="group__body">
+                <div class="form-grid">
+                  <label class="field col-4">
+                    <span>名称</span>
+                    <input id="accountName" class="input" type="text" maxlength="40" autocomplete="off" placeholder="例如：公司代理" />
+                  </label>
+                  <label class="field col-2">
+                    <span>协议</span>
+                    <select id="accountScheme" class="input">
+                      <option value="http">HTTP</option>
+                      <option value="https">HTTPS</option>
+                      <option value="socks5">SOCKS5</option>
+                    </select>
+                  </label>
+                  <label class="field col-4">
+                    <span>服务器地址</span>
+                    <input id="accountHost" class="input" type="text" autocomplete="off" spellcheck="false" placeholder="proxy.example.com 或 192.168.1.10" />
+                  </label>
+                  <label class="field col-2">
+                    <span>端口</span>
+                    <input id="accountPort" class="input mono-num" type="text" inputmode="numeric" autocomplete="off" placeholder="3128" />
+                  </label>
+                  <label class="field col-4">
+                    <span>用户名（可选）</span>
+                    <input id="accountUsername" class="input" type="text" autocomplete="off" spellcheck="false" placeholder="proxy username" />
+                  </label>
+                  <div class="field col-8">
+                    <span>密码（可选）</span>
+                    <div class="field-inline">
+                      <input id="accountPassword" class="input" type="password" autocomplete="new-password" placeholder="proxy password" />
+                      <button type="button" class="btn" id="cancelEditBtn" hidden>取消编辑</button>
+                      <button type="button" class="btn btn--primary" id="saveAccountBtn">添加账户</button>
+                    </div>
+                  </div>
+                </div>
+                <p class="hint">代理要求认证时才填写；HTTP / HTTPS 使用 Basic 认证，SOCKS5 使用用户名密码认证。</p>
+                <div class="alert" id="accountError" hidden role="alert">
+                  <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+                  <div><span id="accountErrorText"></span></div>
+                </div>
+              </div>
+            </fieldset>
+          </section>
+
+          <!-- 视图：站点绑定 -->
+          <section class="options-view" data-view="sites" hidden>
+            <div class="page-head">
+              <h1 class="page-head__title">站点绑定</h1>
+              <p class="page-head__sub">把站点固定到直连或某个代理账户，优先于全局模式</p>
+              <span class="spacer"></span>
+              <button type="button" class="btn btn--sm" data-action="refresh">刷新</button>
+              <span class="chip"><strong id="bindingCount">0</strong>&nbsp;条绑定</span>
+            </div>
+
+            <fieldset class="group">
+              <legend class="group__legend">
+                绑定列表
+                <span class="group__legend-note">更具体的域名优先，站点绑定优先于清单</span>
+              </legend>
+              <div class="group__body">
+                <div class="list" id="bindingList"></div>
+                <div class="empty-state" id="bindingEmpty" hidden>
+                  <svg class="empty-state__icon" aria-hidden="true"><use href="#i-proxy" /></svg>
+                  <h2 class="empty-state__title">还没有站点绑定</h2>
+                  <p class="empty-state__text">
+                    现在所有站点都按全局模式处理。把需要固定直连或走某个代理账户的域名加到下面，
+                    绑定会覆盖全局模式，并对同站点全部子域名生效。
+                  </p>
+                  <div class="empty-state__actions">
+                    <button type="button" class="btn btn--primary" data-action="focus-binding">添加第一个绑定</button>
+                  </div>
+                </div>
+              </div>
+            </fieldset>
+
+            <fieldset class="group">
+              <legend class="group__legend">添加绑定</legend>
+              <div class="group__body">
+                <div class="form-grid">
+                  <label class="field col-4">
+                    <span>域名规则</span>
+                    <input id="bindingPattern" class="input" type="text" autocomplete="off" spellcheck="false" placeholder="example.com" />
+                  </label>
+                  <label class="field col-2">
+                    <span>动作</span>
+                    <select id="bindingAction" class="input">
+                      <option value="proxy">代理</option>
+                      <option value="direct">直连</option>
+                    </select>
+                  </label>
+                  <label class="field col-4">
+                    <span>代理账户</span>
+                    <select id="bindingAccount" class="input"></select>
+                  </label>
+                  <div class="field col-2">
+                    <button type="button" class="btn btn--primary btn--block" id="addBindingBtn">添加绑定</button>
+                  </div>
+                </div>
+                <p class="hint">
+                  规则语法：<span class="inline-code">example.com</span> 匹配根域及子域，
+                  <span class="inline-code">*.example.com</span> 只匹配子域，
+                  <span class="inline-code">*keyword*</span> 为通配符；更具体的域名优先。
+                </p>
+                <div class="alert" id="bindingError" hidden role="alert">
+                  <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+                  <div><span id="bindingErrorText"></span></div>
+                </div>
+              </div>
+            </fieldset>
+          </section>
+
+          <!-- 视图：自动模式清单 -->
+          <section class="options-view" data-view="rules" hidden>
+            <div class="page-head">
+              <h1 class="page-head__title">自动模式清单</h1>
+              <p class="page-head__sub">命中规则的站点走默认账户，其余直连；站点绑定优先于本清单</p>
+              <span class="spacer"></span>
+              <button type="button" class="btn btn--sm" data-action="refresh">刷新</button>
+              <span class="chip"><strong id="ruleCount">0</strong>&nbsp;条规则</span>
+            </div>
+
+            <fieldset class="group">
+              <legend class="group__legend">
+                清单规则
+                <span class="group__legend-note">一行一条，越具体的规则越优先</span>
+              </legend>
+              <div class="group__body">
+                <div class="list" id="rulesList"></div>
+                <div class="empty-state" id="rulesEmpty" hidden>
+                  <svg class="empty-state__icon" aria-hidden="true"><use href="#i-rules" /></svg>
+                  <h2 class="empty-state__title">清单为空</h2>
+                  <p class="empty-state__text">
+                    「自动」模式下，没有命中规则的站点会直连。可以用下方输入框批量添加，或从 .txt / .csv 文件导入已有清单。
+                  </p>
+                  <div class="empty-state__actions">
+                    <button type="button" class="btn btn--primary" data-action="focus-rules">批量添加规则</button>
+                    <button type="button" class="btn" data-action="import-rules">从文件导入</button>
+                  </div>
+                </div>
+                <p class="hint">
+                  支持 <span class="inline-code">example.com</span>（根域及子域）、
+                  <span class="inline-code">*.example.com</span>（仅子域）、
+                  <span class="inline-code">*keyword*</span>（通配符）；更具体的规则优先，站点绑定优先于本清单。
+                </p>
+
+                <div class="row">
+                  <input
+                    id="batchRules"
+                    class="input grow"
+                    type="text"
+                    spellcheck="false"
+                    placeholder="批量添加：用逗号分隔，例如 example.com, *.google.com"
+                  />
+                  <button type="button" class="btn btn--primary" id="addRulesBtn">添加规则</button>
+                  <button type="button" class="btn" data-action="import-rules">导入…</button>
+                  <button type="button" class="btn" id="exportRulesBtn" data-action="export-rules">导出…</button>
+                </div>
+                <p class="hint" id="rulesHint">将添加 0 条；跳过 0 条重复。</p>
+
+                <div class="form-feedback" id="rulesFeedback" hidden>
+                  <div class="alert" id="rulesError" hidden role="alert">
+                    <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+                    <div>
+                      <span class="alert__title">没有新增规则</span>
+                      <span id="rulesErrorText"></span>
+                    </div>
+                  </div>
+                </div>
+
+                <input id="ruleFileInput" type="file" accept=".txt,.csv,text/plain,text/csv" hidden />
+              </div>
+            </fieldset>
+
+            <fieldset class="group">
+              <legend class="group__legend">导入与导出</legend>
+              <div class="group__body">
+                <p class="hint">
+                  <strong>导入</strong>：支持 .txt / .csv（UTF-8），一行一条或逗号分隔；与现有清单合并并自动排重。
+                </p>
+                <p class="hint">
+                  <strong>导出</strong>：纯文本一行一条，可直接用于备份、迁移；排重忽略大小写与末尾的点。
+                </p>
+              </div>
+            </fieldset>
+          </section>
+
+          <!-- 视图：全局与高级 -->
+          <section class="options-view" data-view="general" hidden>
+            <div class="page-head">
+              <h1 class="page-head__title">全局与高级</h1>
+              <p class="page-head__sub">全局模式决定没有站点绑定的流量走向</p>
+              <span class="spacer"></span>
+              <button type="button" class="btn btn--sm" data-action="refresh">刷新</button>
+              <span class="chip"><strong id="configStatusChip">—</strong></span>
+            </div>
+
+            <div class="alert" id="configError" hidden role="alert">
+              <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+              <div>
+                <span class="alert__title">代理配置未能应用</span>
+                <span id="configErrorText"></span>
+              </div>
+            </div>
+
+            <fieldset class="group">
+              <legend class="group__legend">
+                全局模式
+                <span class="group__legend-note">站点绑定不受此设置影响</span>
+              </legend>
+              <div class="group__body">
+                <div class="mode-cards" role="radiogroup" aria-label="全局代理模式">
+                  <button type="button" class="mode-card mode-option" data-mode="auto" role="radio" aria-checked="true">
+                    <span class="mode-card__title">自动</span>
+                    <span class="mode-card__desc">清单内域名走默认账户，其余直连</span>
+                  </button>
+                  <button type="button" class="mode-card mode-option" data-mode="direct" role="radio" aria-checked="false">
+                    <span class="mode-card__title">直连</span>
+                    <span class="mode-card__desc">无绑定的流量全部直连</span>
+                  </button>
+                  <button type="button" class="mode-card mode-option" data-mode="proxy" role="radio" aria-checked="false">
+                    <span class="mode-card__title">代理</span>
+                    <span class="mode-card__desc">无绑定的流量全部走默认账户</span>
+                  </button>
+                </div>
+                <div class="status-grid">
+                  <div class="status-item"><span class="status-item__label">当前模式</span><span class="status-item__value" id="currentMode">—</span></div>
+                  <div class="status-item"><span class="status-item__label">生效状态</span><span class="status-item__value" id="currentStatus">—</span></div>
+                  <div class="status-item"><span class="status-item__label">默认账户</span><span class="status-item__value" id="currentProxy">—</span></div>
+                </div>
+              </div>
+            </fieldset>
+
+            <fieldset class="group">
+              <legend class="group__legend">
+                高级
+                <span class="group__legend-note">修改前请确认理解生效范围</span>
+              </legend>
+              <div class="group__body">
+                <label class="check">
+                  <input type="checkbox" id="bypassLocal" checked />
+                  <span class="check__box" aria-hidden="true"></span>
+                  <span>本地 / 内网地址始终直连（localhost、127.0.0.1、10.x、192.168.x、172.16–31.x 等）</span>
+                </label>
+                <div class="divider"></div>
+                <details class="pac-details" open>
+                  <summary>查看当前 PAC 脚本（站点绑定优先，按域名逐条判断）</summary>
+                  <pre class="pac-code" id="pacPreview">当前使用「直连」或「代理」且没有站点绑定，不需要 PAC 脚本。</pre>
+                </details>
+                <div class="divider"></div>
+                <div class="row row--between">
+                  <p class="hint">恢复默认会清除全部账户、站点绑定与清单；此操作不可撤销。</p>
+                  <button type="button" class="btn btn--danger" id="resetBtn">恢复默认设置</button>
+                </div>
+              </div>
+            </fieldset>
+          </section>
+        </main>
+      </div>
+
+      <div class="statusbar">
+        <span class="statusbar__cell">当前：<strong id="statusMode">自动</strong></span>
+        <span class="statusbar__cell statusbar__cell--grow" id="statusSummary">—</span>
+        <span class="statusbar__cell">v<span id="versionFooter">1.0.0</span> · Manifest V3</span>
+      </div>
+    </div>
+
+    <div class="dialog-backdrop" data-dialog="reset" hidden>
+      <div class="window dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-reset-title">
+        <div class="titlebar"><span class="titlebar__title" id="dialog-reset-title">恢复默认设置</span></div>
+        <div class="dialog__body">
+          <p class="dialog__text">将清除全部代理账户、站点绑定与自动模式清单，并把全局模式恢复为「直连」。此操作不可撤销。</p>
+          <div class="dialog__actions">
+            <button type="button" class="btn" data-dialog-close>取消</button>
+            <button type="button" class="btn btn--danger" data-action="confirm-reset">恢复默认</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="dialog-backdrop" data-dialog="help" hidden>
+      <div class="window dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-help-title">
+        <div class="titlebar"><span class="titlebar__title" id="dialog-help-title">使用说明</span></div>
+        <div class="dialog__body">
+          <p class="dialog__text"><strong>全局模式</strong>：没有站点绑定的流量按「自动 / 直连 / 代理」处理；自动模式只让清单内域名走默认账户，其余直连。</p>
+          <p class="dialog__text"><strong>站点绑定</strong>：优先于全局模式，绑定根域即覆盖全部子域，更具体的域名优先。</p>
+          <p class="dialog__text"><strong>清单与检测</strong>：自动模式清单支持导入 / 导出 / 批量添加与逐条删除；popup 中可按当前页面实际链路检测出口 IP。</p>
+          <div class="dialog__actions"><button type="button" class="btn btn--primary" data-dialog-close>关闭</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="dialog-backdrop" data-dialog="about" hidden>
+      <div class="window dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-about-title">
+        <div class="titlebar"><span class="titlebar__title" id="dialog-about-title">关于 Proxy Router</span></div>
+        <div class="dialog__body">
+          <div class="dialog__brand">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <g fill="currentColor">
+                <rect x="1" y="10" width="4" height="4" />
+                <rect x="5" y="11" width="3" height="2" />
+                <rect x="7" y="4" width="2" height="9" />
+                <rect x="7" y="4" width="3" height="2" />
+                <polygon points="10,2 10,8 15,5" />
+              </g>
+            </svg>
+            <div>
+              <div class="dialog__brand-name">Proxy Router</div>
+              <div class="dialog__brand-meta" id="aboutVersion">v1.0.0 · Manifest V3 · Chrome / Edge 120+</div>
+            </div>
+          </div>
+          <p class="dialog__text">智能代理切换扩展：全局三态、多代理账户、站点绑定分流与出口 IP 检测。</p>
+          <p class="dialog__text">账户、站点绑定与清单只保存在本机 <span class="inline-code">chrome.storage.local</span>，不会上传到任何服务器。</p>
+          <div class="dialog__actions"><button type="button" class="btn btn--primary" data-dialog-close>关闭</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" hidden></div>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

@@ -1,0 +1,64 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] - 2026-12-11
+
+First public release. Versioning restarts at 1.0.0 for the open-source repository; the
+earlier internal development builds are not published.
+
+### Added
+
+- **Global three-state switch.** Auto, Direct and Proxy, applied immediately through
+  `chrome.proxy` from the popup.
+- **Multiple proxy accounts.** Any number of HTTP, HTTPS (TLS) and SOCKS5 accounts, one of
+  them the default. Optional username/password per account.
+- **Per-site bindings.** A domain can be bound to Direct or to a specific account; a
+  binding overrides the global mode. Quick-binding in the popup binds the registrable
+  domain (with a built-in table of common public suffixes), so sibling subdomains inherit
+  the route.
+- **Auto-mode allowlist.** Rules for domains that should use the default account while
+  everything else stays direct, with bulk add, `.txt` / `.csv` import, `.txt` export,
+  duplicate detection and an empty state.
+- **Local/private bypass in every mode.** Auto and bound routes honour it in the PAC script;
+  Proxy mode carries an equivalent list in Chrome's native `fixed_servers` bypass list.
+- **Zero-account guards.** A fresh install and any state without accounts fall back to
+  Direct; Auto/Proxy mode and Proxy bindings are refused until an account exists, and
+  deleting the last account resets the mode to Direct.
+- **Current-page route and exit IP check.** The popup explains the page's effective route
+  and can measure its real egress by temporarily routing the probe through the same route,
+  then restoring the previous configuration.
+- **Proxy authentication.** Basic authentication for HTTP / HTTPS proxies and
+  username/password authentication for SOCKS5, answered through
+  `chrome.webRequest.onAuthRequired` when the browser reports a proxy challenge.
+- **Self-healing configuration.** The service worker re-applies the proxy settings on
+  install/update, browser startup and every wake-up, reads the value back, retries once,
+  checks `levelOfControl`, and surfaces failures in the popup and options page.
+- **Race-free writes.** A serial queue plus read-back verification keeps a cold-start
+  reconcile from overwriting a binding that was just saved.
+- **Options page.** A single page with four views (accounts, site bindings, allowlist,
+  global/advanced), including a PAC preview and restore-defaults.
+- **Test proxy server.** A single-file Python server for HTTP / HTTPS / SOCKS5, plus an
+  origin `/ip` endpoint, ACME webroot and optional Basic-auth proxy.
+- **CI.** A GitHub Actions job that syntax-checks the JavaScript, Python and shell sources,
+  builds the extension and verifies the packaged output.
+- **Documentation.** English and Chinese READMEs, a full manual, contributing and security
+  policies, and the MIT license.
+
+### Changed
+
+- A fresh install ships **no proxy account** and starts in Direct mode. Proxy accounts are
+  added by the user; nothing is preconfigured, and no server address is hard-coded.
+- Exit IP checks use public IP-echo services only; the bundled test endpoint was removed.
+- Version reset to **1.0.0** for the public repository.
+
+### Security
+
+- State, including proxy credentials, stays in `chrome.storage.local`; nothing is synced,
+  uploaded or collected. Credentials are only sent to the configured proxy that issues an
+  authentication challenge. The only other outbound requests are the user-triggered exit IP
+  probes.
+- The `webRequest` listener answers proxy challenges only and never reads page content.
+- Proxy configuration is generated inline as a PAC script; there is no remote code.

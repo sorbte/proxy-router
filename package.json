@@ -1,0 +1,35 @@
+{
+  "name": "proxy-router",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Chrome / Edge MV3 extension for multi-account proxy routing: auto / direct / proxy switching, per-site bindings, HTTP / HTTPS / SOCKS5 with username-password authentication.",
+  "keywords": [
+    "chrome-extension",
+    "edge-extension",
+    "manifest-v3",
+    "proxy",
+    "proxy-switcher",
+    "pac",
+    "socks5",
+    "http-proxy",
+    "browser-extension"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sorbte/proxy-router.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sorbte/proxy-router/issues"
+  },
+  "homepage": "https://github.com/sorbte/proxy-router#readme",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "check": "node scripts/check.mjs",
+    "icons": "python scripts/make_icons.py",
+    "pack": "node scripts/pack.mjs"
+  }
+}

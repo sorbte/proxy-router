@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Proxy Router</title>
+    <link rel="stylesheet" href="../shared/tokens.css" />
+    <link rel="stylesheet" href="../shared/ui.css" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body class="desktop-popup">
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <symbol id="i-logo" viewBox="0 0 16 16">
+          <g fill="currentColor">
+            <rect x="1" y="10" width="4" height="4" />
+            <rect x="5" y="11" width="3" height="2" />
+            <rect x="7" y="4" width="2" height="9" />
+            <rect x="7" y="4" width="3" height="2" />
+            <polygon points="10,2 10,8 15,5" />
+          </g>
+        </symbol>
+        <symbol id="i-auto" viewBox="0 0 16 16">
+          <g fill="currentColor">
+            <rect x="2" y="3" width="2" height="2" />
+            <rect x="6" y="3" width="8" height="2" />
+            <rect x="2" y="7" width="2" height="2" />
+            <rect x="6" y="7" width="8" height="2" />
+            <rect x="2" y="11" width="2" height="2" />
+            <rect x="6" y="11" width="5" height="2" />
+          </g>
+        </symbol>
+        <symbol id="i-direct" viewBox="0 0 16 16">
+          <polygon points="2,7 9,7 9,3 14,8 9,13 9,9 2,9" fill="currentColor" />
+        </symbol>
+        <symbol id="i-proxy" viewBox="0 0 16 16">
+          <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="butt">
+            <circle cx="8" cy="8" r="5.6" />
+            <path d="M2.4 8h11.2" />
+            <ellipse cx="8" cy="8" rx="2.7" ry="5.6" />
+          </g>
+        </symbol>
+        <symbol id="i-settings" viewBox="0 0 16 16">
+          <g fill="currentColor">
+            <rect x="2" y="3" width="12" height="2" />
+            <rect x="2" y="7" width="12" height="2" />
+            <rect x="2" y="11" width="12" height="2" />
+            <rect x="7" y="1" width="4" height="4" />
+            <rect x="3" y="5" width="4" height="4" />
+            <rect x="8" y="9" width="4" height="4" />
+          </g>
+        </symbol>
+        <symbol id="i-alert" viewBox="0 0 16 16">
+          <g fill="currentColor">
+            <rect x="2" y="2" width="12" height="2" />
+            <rect x="2" y="12" width="12" height="2" />
+            <rect x="2" y="4" width="2" height="8" />
+            <rect x="12" y="4" width="2" height="8" />
+            <rect x="7" y="5" width="2" height="4" />
+            <rect x="7" y="10" width="2" height="2" />
+          </g>
+        </symbol>
+      </defs>
+    </svg>
+
+    <div class="window window--fill">
+      <div class="titlebar">
+        <svg class="titlebar__icon" aria-hidden="true"><use href="#i-logo" /></svg>
+        <span class="titlebar__title">Proxy Router</span>
+        <span class="mode-badge" id="modeBadge" data-mode="auto">自动</span>
+        <span class="titlebar__meta" id="popupVersion">v1.0.0</span>
+      </div>
+
+      <div id="normalView">
+        <div class="window__body">
+          <div class="alert" id="errorBanner" hidden role="alert">
+            <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+            <div><span id="errorText"></span></div>
+          </div>
+
+          <fieldset class="group">
+            <legend class="group__legend">
+              全局模式
+              <span class="group__legend-note">作用于无站点绑定的流量</span>
+            </legend>
+            <div class="group__body">
+              <div class="modes" id="segmented" role="radiogroup" aria-label="全局代理模式">
+                <button type="button" class="mode segment" data-mode="auto" role="radio" aria-checked="true">
+                  <svg class="mode__icon" aria-hidden="true"><use href="#i-auto" /></svg>
+                  <span class="mode__label">自动</span>
+                  <span class="mode__sub">按清单分流</span>
+                </button>
+                <button type="button" class="mode segment" data-mode="direct" role="radio" aria-checked="false">
+                  <svg class="mode__icon" aria-hidden="true"><use href="#i-direct" /></svg>
+                  <span class="mode__label">直连</span>
+                  <span class="mode__sub">全部直连</span>
+                </button>
+                <button type="button" class="mode segment" data-mode="proxy" role="radio" aria-checked="false">
+                  <svg class="mode__icon" aria-hidden="true"><use href="#i-proxy" /></svg>
+                  <span class="mode__label">代理</span>
+                  <span class="mode__sub">全部走代理</span>
+                </button>
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset class="group" id="siteCard">
+            <legend class="group__legend">
+              当前站点绑定
+              <span class="group__legend-note">绑定根域即覆盖全部子域</span>
+            </legend>
+            <div class="group__body">
+              <div class="site-line">
+                <div class="host" id="siteHost">读取中…</div>
+                <span class="chip chip--primary" id="siteChip" hidden></span>
+              </div>
+
+              <div class="site-options" id="siteSegmented" role="radiogroup" aria-label="当前站点绑定">
+                <button type="button" class="site-option" data-binding="none" role="radio" aria-checked="true">无绑定</button>
+                <button type="button" class="site-option" data-binding="direct" role="radio" aria-checked="false">直连</button>
+                <button type="button" class="site-option" data-binding="proxy" role="radio" aria-checked="false">代理</button>
+              </div>
+
+              <div class="row" id="siteAccountRow" hidden>
+                <label class="field grow">
+                  <span>代理账户</span>
+                  <select class="input" id="siteAccount"></select>
+                </label>
+              </div>
+
+              <p class="hint" id="siteHint">站点绑定优先于全局模式</p>
+              <p class="readout readout--flat" id="siteEffective" hidden></p>
+            </div>
+          </fieldset>
+
+          <fieldset class="group">
+            <legend class="group__legend">
+              当前页面路由
+              <span class="group__legend-note">站点绑定优先于全局模式</span>
+            </legend>
+            <div class="group__body">
+              <div class="readout">
+                <span class="readout__label" id="modeTitle">当前页面路由</span>
+                <span class="readout__value" id="modeDesc">—</span>
+                <span class="readout__meta" id="ruleChip" hidden></span>
+                <span class="readout__meta"><span id="statusInfo">—</span> · <span id="defaultAccountInfo">—</span></span>
+              </div>
+
+              <div class="row row--between">
+                <p class="hint">按当前页面实际路由检测出口 IP，自动回填代理认证。</p>
+                <button type="button" class="btn btn--sm" id="testBtn">检测出口 IP</button>
+              </div>
+              <div class="test-result" id="testResult" hidden></div>
+            </div>
+          </fieldset>
+
+          <div class="popup-actions">
+            <button type="button" class="btn btn--primary" id="optionsBtn">
+              <svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg>
+              打开设置
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="noAccountView" hidden>
+        <div class="window__body window__body--center">
+          <div class="empty-state">
+            <svg class="empty-state__icon" aria-hidden="true"><use href="#i-logo" /></svg>
+            <h2 class="empty-state__title">还没有配置代理账户</h2>
+            <p class="empty-state__text">
+              先添加一个 HTTP / HTTPS / SOCKS5 代理账户，才能使用「自动 / 代理」模式与站点绑定。
+              在添加之前，所有流量都会直连。
+            </p>
+            <div class="empty-state__actions">
+              <button type="button" class="btn btn--primary" data-action="open-options">打开设置添加账户</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="statusbar">
+        <span class="statusbar__cell">v<span id="versionText">1.0.0</span></span>
+        <span class="statusbar__cell statusbar__cell--grow" id="updatedAt">尚未应用</span>
+        <span class="statusbar__cell"><button type="button" class="link" id="refreshBtn">刷新</button></span>
+      </div>
+
+      <div class="popup-scroll" id="popupScroll" hidden>
+        <div class="popup-scroll__thumb" id="popupScrollThumb"></div>
+      </div>
+    </div>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,129 @@
+html {
+  background: var(--color-window);
+  overflow: hidden;
+}
+
+body.desktop-popup {
+  width: 392px;
+  height: auto;
+  max-height: 600px;
+  min-height: 0;
+  padding: 0;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  background: var(--color-window);
+}
+
+body.desktop-popup .window {
+  width: 100%;
+  height: auto;
+  max-height: 100%;
+  position: relative;
+}
+
+body.desktop-popup .window__body {
+  flex: 0 1 auto;
+  max-height: calc(600px - var(--titlebar-h) - var(--statusbar-h) - 6px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+body.desktop-popup .window__body::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+#normalView .window__body > * {
+  flex: 0 0 auto;
+}
+
+#normalView .window__body > .popup-actions {
+  margin-top: auto;
+}
+
+/* 悬浮细滚动条：不占内容宽度，悬停滚动区/滚动时才出现 */
+.popup-scroll {
+  position: absolute;
+  top: calc(var(--titlebar-h) + 2px);
+  right: 1px;
+  bottom: calc(var(--statusbar-h) + 2px);
+  width: 12px;
+  z-index: 30;
+}
+
+.popup-scroll[hidden] {
+  display: none !important;
+}
+
+.popup-scroll__thumb {
+  position: absolute;
+  right: 2px;
+  width: 6px;
+  min-height: 28px;
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: inset 1px 1px rgba(255, 255, 255, 0.55), inset -1px -1px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transition: opacity 120ms linear;
+  pointer-events: none;
+}
+
+.popup-scroll.is-visible .popup-scroll__thumb {
+  opacity: 1;
+}
+
+#normalView,
+#noAccountView {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+.mode-badge {
+  flex: none;
+  margin-left: auto;
+  padding: 2px 7px;
+  background: var(--color-primary-ink);
+  color: var(--color-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.mode-badge[data-mode='direct'] {
+  background: var(--color-window);
+  color: var(--color-text);
+}
+
+.mode-badge[data-mode='proxy'] {
+  background: var(--color-window);
+  color: var(--color-primary);
+}
+
+#errorBanner {
+  margin: 0;
+}
+
+.test-result {
+  margin-top: 2px;
+}
+
+.popup-actions {
+  margin-top: auto;
+}
+
+.popup-actions .btn {
+  width: 100%;
+}
+
+#siteAccountRow .field {
+  width: 100%;
+}
+
+#siteCard.disabled {
+  opacity: 0.7;
+}

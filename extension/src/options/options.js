@@ -1,0 +1,1058 @@
+/**
+ * Options 页面（复古桌面单页四视图）：
+ * 全局模式 / 多代理账户 / 站点绑定 / 自动模式清单 / 高级选项。
+ * 所有写操作都通过消息交给 service worker，保证状态只有一个权威来源。
+ */
+import { PROTOCOLS } from '../lib/constants.js';
+import { normalizeRule, normalizeWhitelist, validateProxy } from '../lib/pac.js';
+import {
+  describeAccount,
+  describeProxy,
+  escapeHtml,
+  levelOfControlText,
+  modeById,
+  schemeLabel,
+} from '../lib/format.js';
+import { defaultAccountOf, findAccount, STORAGE_KEY } from '../lib/state.js';
+
+const $ = (id) => document.getElementById(id);
+
+const els = {
+  version: $('version'),
+  versionFooter: $('versionFooter'),
+  statusMode: $('statusMode'),
+  statusSummary: $('statusSummary'),
+  statusError: $('statusError'),
+  statusErrorText: $('statusErrorText'),
+  configError: $('configError'),
+  configErrorText: $('configErrorText'),
+  modeOptions: Array.from(document.querySelectorAll('.mode-option')),
+
+  accountCount: $('accountCount'),
+  accountList: $('accountList'),
+  accountEmpty: $('accountEmpty'),
+  accountEditorTitle: $('accountEditorTitle'),
+  cancelEditBtn: $('cancelEditBtn'),
+  accountName: $('accountName'),
+  accountScheme: $('accountScheme'),
+  accountHost: $('accountHost'),
+  accountPort: $('accountPort'),
+  accountUsername: $('accountUsername'),
+  accountPassword: $('accountPassword'),
+  saveAccountBtn: $('saveAccountBtn'),
+  accountError: $('accountError'),
+  accountErrorText: $('accountErrorText'),
+
+  bindingCount: $('bindingCount'),
+  bindingList: $('bindingList'),
+  bindingEmpty: $('bindingEmpty'),
+  bindingPattern: $('bindingPattern'),
+  bindingAction: $('bindingAction'),
+  bindingAccount: $('bindingAccount'),
+  addBindingBtn: $('addBindingBtn'),
+  bindingError: $('bindingError'),
+  bindingErrorText: $('bindingErrorText'),
+
+  ruleCount: $('ruleCount'),
+  rulesList: $('rulesList'),
+  rulesEmpty: $('rulesEmpty'),
+  batchRules: $('batchRules'),
+  addRulesBtn: $('addRulesBtn'),
+  exportRulesBtn: $('exportRulesBtn'),
+  ruleFileInput: $('ruleFileInput'),
+  rulesHint: $('rulesHint'),
+  rulesFeedback: $('rulesFeedback'),
+  rulesError: $('rulesError'),
+  rulesErrorText: $('rulesErrorText'),
+
+  currentMode: $('currentMode'),
+  currentStatus: $('currentStatus'),
+  currentProxy: $('currentProxy'),
+  configStatusChip: $('configStatusChip'),
+  bypassLocal: $('bypassLocal'),
+  pacPreview: $('pacPreview'),
+  resetBtn: $('resetBtn'),
+  aboutVersion: $('aboutVersion'),
+  toast: $('toast'),
+};
+
+let state = null;
+let diagnostics = {};
+let editingAccountId = null;
+let toastTimer = null;
+
+const VIEWS = ['accounts', 'sites', 'rules', 'general'];
+
+/* ---------------- 基础 ---------------- */
+
+function send(message) {
+  return new Promise((resolve, reject) => {
+    chrome.runtime.sendMessage(message, (response) => {
+      const err = chrome.runtime.lastError;
+      if (err) {
+        reject(new Error(err.message));
+        return;
+      }
+      if (!response) {
+        reject(new Error('扩展后台没有响应'));
+        return;
+      }
+      resolve(response);
+    });
+  });
+}
+
+function clockTime() {
+  const now = new Date();
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+}
+
+function hideToast() {
+  clearTimeout(toastTimer);
+  if (els.toast) els.toast.hidden = true;
+}
+
+function toast(message, isError = false) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const icon = document.createElementNS(ns, 'svg');
+  icon.setAttribute('class', 'icon');
+  icon.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(ns, 'use');
+  use.setAttribute('href', isError ? '#i-alert' : '#i-check');
+  icon.appendChild(use);
+  const text = document.createElement('span');
+  text.textContent = `${message} · ${clockTime()}`;
+  els.toast.replaceChildren(icon, text);
+  els.toast.className = 'toast' + (isError ? ' toast--error' : '');
+  els.toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    els.toast.hidden = true;
+  }, 3000);
+}
+
+function showError(el, textEl, message) {
+  if (textEl) textEl.textContent = message || '';
+  el.hidden = !message;
+}
+
+/* ---------------- 视图与菜单 ---------------- */
+
+function showView(name) {
+  if (!VIEWS.includes(name)) name = 'accounts';
+  document.querySelectorAll('.options-view').forEach((view) => {
+    view.hidden = view.dataset.view !== name;
+  });
+  document.querySelectorAll('[data-view-link]').forEach((link) => {
+    const active = link.dataset.viewLink === name;
+    if (active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
+  if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
+  if (name === 'rules') renderRules();
+}
+
+function bindViewLinks() {
+  document.querySelectorAll('[data-view-link]').forEach((link) => {
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      showView(link.dataset.viewLink);
+    });
+  });
+  document.querySelectorAll('[data-goto-view]').forEach((button) => {
+    button.addEventListener('click', () => {
+      closeMenus();
+      showView(button.dataset.gotoView);
+    });
+  });
+}
+
+/* ---------------- 菜单 ---------------- */
+
+const menuButtons = Array.from(document.querySelectorAll('[data-menu]'));
+
+function panelFor(btn) {
+  return document.querySelector(`[data-menu-panel="${btn.dataset.menu}"]`);
+}
+
+function closeMenus() {
+  menuButtons.forEach((btn) => {
+    btn.setAttribute('aria-expanded', 'false');
+    const panel = panelFor(btn);
+    if (panel) panel.hidden = true;
+  });
+}
+
+function openMenu(btn) {
+  closeMenus();
+  const panel = panelFor(btn);
+  if (!panel) return;
+  btn.setAttribute('aria-expanded', 'true');
+  panel.hidden = false;
+}
+
+function bindMenus() {
+  menuButtons.forEach((btn) => {
+    btn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const open = btn.getAttribute('aria-expanded') === 'true';
+      if (open) closeMenus();
+      else openMenu(btn);
+    });
+    btn.addEventListener('mouseenter', () => {
+      if (menuButtons.some((item) => item.getAttribute('aria-expanded') === 'true')) openMenu(btn);
+    });
+  });
+  document.addEventListener('click', (event) => {
+    if (!event.target.closest('.menubar')) closeMenus();
+  });
+}
+
+/* ---------------- 对话框 ---------------- */
+
+function openDialog(name) {
+  const dialog = document.querySelector(`[data-dialog="${name}"]`);
+  if (!dialog) return;
+  closeMenus();
+  dialog.hidden = false;
+  const focusable = dialog.querySelector('button');
+  if (focusable) focusable.focus();
+}
+
+function closeDialogs() {
+  document.querySelectorAll('.dialog-backdrop').forEach((dialog) => {
+    dialog.hidden = true;
+  });
+}
+
+function bindDialogs() {
+  document.querySelectorAll('[data-dialog-close]').forEach((btn) => btn.addEventListener('click', closeDialogs));
+  document.querySelectorAll('.dialog-backdrop').forEach((backdrop) => {
+    backdrop.addEventListener('click', (event) => {
+      if (event.target === backdrop) closeDialogs();
+    });
+  });
+}
+
+function confirmAction({ title, message, confirmLabel = '删除', onConfirm }) {
+  const backdrop = document.createElement('div');
+  backdrop.className = 'dialog-backdrop';
+  backdrop.innerHTML = `
+    <div class="window dialog" role="dialog" aria-modal="true">
+      <div class="titlebar"><span class="titlebar__title"></span></div>
+      <div class="dialog__body">
+        <p class="dialog__text"></p>
+        <div class="dialog__actions">
+          <button type="button" class="btn" data-confirm-cancel>取消</button>
+          <button type="button" class="btn btn--danger" data-confirm-ok></button>
+        </div>
+      </div>
+    </div>`;
+  backdrop.querySelector('.titlebar__title').textContent = title;
+  backdrop.querySelector('.dialog__text').textContent = message;
+  backdrop.querySelector('[data-confirm-ok]').textContent = confirmLabel;
+  const close = () => backdrop.remove();
+  backdrop.querySelector('[data-confirm-cancel]').addEventListener('click', close);
+  backdrop.addEventListener('click', (event) => {
+    if (event.target === backdrop) close();
+  });
+  backdrop.querySelector('[data-confirm-ok]').addEventListener('click', () => {
+    close();
+    onConfirm();
+  });
+  document.body.appendChild(backdrop);
+  backdrop.querySelector('[data-confirm-cancel]').focus();
+}
+
+/* ---------------- 渲染 ---------------- */
+
+function renderStatus() {
+  if (!state) return;
+  const defaultAccount = defaultAccountOf(state);
+  const modeLabel = modeById(state.mode).label;
+  const level = diagnostics.levelOfControl || 'unknown';
+  if (els.currentMode) els.currentMode.textContent = modeLabel;
+  if (els.currentProxy) els.currentProxy.textContent = defaultAccount ? describeAccount(defaultAccount) : '—';
+  if (els.currentStatus) els.currentStatus.textContent = levelOfControlText(level);
+  if (els.configStatusChip) {
+    els.configStatusChip.textContent = levelOfControlText(level);
+    els.configStatusChip.dataset.level = level;
+  }
+  if (els.statusMode) els.statusMode.textContent = modeLabel;
+
+  els.modeOptions.forEach((btn) => {
+    btn.setAttribute('aria-checked', String(btn.dataset.mode === state.mode));
+  });
+  // 没有代理账户时，「自动 / 代理」没有意义：禁用对应模式卡，避免切换到无可用链路的状态。
+  const hasAccounts = (state.accounts || []).length > 0;
+  els.modeOptions.forEach((btn) => {
+    const needsAccount = btn.dataset.mode !== 'direct';
+    btn.disabled = !hasAccounts && needsAccount;
+    if (btn.disabled) btn.title = '请先添加代理账户';
+    else btn.removeAttribute('title');
+  });
+
+  let error = '';
+  if (state.lastError && state.lastError.message) error = state.lastError.message;
+  else if (level !== 'controlled_by_this_extension' && level !== 'unknown') {
+    error = `代理设置未被本扩展接管（${levelOfControlText(level)}），可能被其他代理扩展或系统策略覆盖。`;
+  }
+  showError(els.statusError, els.statusErrorText, error);
+  if (els.configError) {
+    els.configErrorText.textContent = error;
+    els.configError.hidden = !error;
+  }
+
+  const counts = {
+    accounts: (state.accounts || []).length,
+    bindings: (state.bindings || []).length,
+    rules: (state.whitelist || []).length,
+  };
+  if (els.statusSummary) {
+    els.statusSummary.textContent = `默认账户：${
+      defaultAccount ? defaultAccount.name : '未设置'
+    } · 账户 ${counts.accounts} · 绑定 ${counts.bindings} · 清单 ${counts.rules}`;
+  }
+}
+
+function makeButton(label, className, onClick) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  button.textContent = label;
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+function renderAccounts() {
+  const accounts = state.accounts || [];
+  els.accountCount.textContent = String(accounts.length);
+  els.accountList.textContent = '';
+  if (els.accountEmpty) els.accountEmpty.hidden = accounts.length > 0;
+  els.accountList.hidden = accounts.length === 0;
+  if (!accounts.length) return;
+
+  for (const account of accounts) {
+    const row = document.createElement('div');
+    row.className = 'list__row list__row--account account-item';
+    row.dataset.accountId = account.id;
+    const isDefault = account.id === state.defaultAccountId;
+
+    const radioLabel = document.createElement('label');
+    radioLabel.className = 'radio radio--dot';
+    radioLabel.title = '设为默认账户';
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'defaultAccount';
+    radio.checked = isDefault;
+    radio.addEventListener('change', () => setDefaultAccount(account.id));
+    const dot = document.createElement('span');
+    dot.className = 'radio__dot';
+    dot.setAttribute('aria-hidden', 'true');
+    radioLabel.append(radio, dot);
+
+    const main = document.createElement('div');
+    main.className = 'list-main';
+    const title = document.createElement('div');
+    title.className = 'list-title';
+    title.append(document.createTextNode(account.name));
+    if (isDefault) {
+      const badge = document.createElement('span');
+      badge.className = 'badge-default';
+      badge.textContent = '默认';
+      title.append(badge);
+    }
+    const schemeChip = document.createElement('span');
+    schemeChip.className = 'chip';
+    schemeChip.textContent = schemeLabel(account.scheme);
+    title.append(schemeChip);
+    const meta = document.createElement('div');
+    meta.className = 'list-meta';
+    meta.textContent = `${account.host}:${account.port}` + (account.username ? ` · 认证用户：${account.username}` : '');
+    main.append(title, meta);
+
+    const actions = document.createElement('div');
+    actions.className = 'list-actions';
+    actions.append(
+      makeButton('编辑', 'btn btn--sm', () => beginEditAccount(account)),
+      makeButton('删除', 'btn btn--sm btn--danger', () => deleteAccount(account)),
+    );
+
+    row.append(radioLabel, main, actions);
+    els.accountList.append(row);
+  }
+}
+
+function accountOptionsHtml() {
+  const accounts = state.accounts || [];
+  const options = ['<option value="default">走默认</option>'];
+  for (const account of accounts) {
+    options.push(
+      `<option value="${escapeHtml(account.id)}">${escapeHtml(account.name)} · ${escapeHtml(describeProxy(account))}</option>`,
+    );
+  }
+  return options.join('');
+}
+
+function renderBindingAccountSelect() {
+  if (!els.bindingAccount) return;
+  const current = els.bindingAccount.value || 'default';
+  els.bindingAccount.innerHTML = accountOptionsHtml();
+  if ([...els.bindingAccount.options].some((option) => option.value === current)) {
+    els.bindingAccount.value = current;
+  }
+  els.bindingAccount.disabled = els.bindingAction.value !== 'proxy';
+}
+
+function renderBindings() {
+  const bindings = state.bindings || [];
+  els.bindingCount.textContent = String(bindings.length);
+  els.bindingList.textContent = '';
+  if (els.bindingEmpty) els.bindingEmpty.hidden = bindings.length > 0;
+  els.bindingList.hidden = bindings.length === 0;
+  if (!bindings.length) return;
+
+  for (const binding of bindings) {
+    const row = document.createElement('div');
+    row.className = 'list__row list__row--account binding-item';
+    row.dataset.pattern = binding.pattern;
+
+    const main = document.createElement('div');
+    main.className = 'list-main';
+    const title = document.createElement('div');
+    title.className = 'list-title';
+    const pattern = document.createElement('span');
+    pattern.className = 'list-title__pattern';
+    pattern.textContent = binding.pattern;
+    const chip = document.createElement('span');
+    chip.className = `chip ${binding.action === 'proxy' ? 'chip--primary' : ''}`;
+    chip.textContent = binding.action === 'direct' ? '直连' : '代理';
+    title.append(pattern, chip);
+    if (binding.action === 'proxy' && binding.accountId && binding.accountId !== 'default') {
+      const account = findAccount(state, binding.accountId);
+      if (account) {
+        const accountChip = document.createElement('span');
+        accountChip.className = 'chip';
+        accountChip.textContent = account.name;
+        title.append(accountChip);
+      }
+    }
+    const meta = document.createElement('div');
+    meta.className = 'list-meta';
+    if (binding.action === 'proxy') {
+      const account =
+        binding.accountId && binding.accountId !== 'default'
+          ? findAccount(state, binding.accountId)
+          : defaultAccountOf(state);
+      meta.textContent = `使用账户：${account ? describeAccount(account) : '默认账户（未找到）'}`;
+    } else {
+      meta.textContent = '匹配的站点直接连接，不使用代理';
+    }
+    main.append(title, meta);
+
+    const actions = document.createElement('div');
+    actions.className = 'list-actions';
+    actions.append(makeButton('删除', 'btn btn--sm btn--danger', () => deleteBinding(binding)));
+
+    row.append(main, actions);
+    els.bindingList.append(row);
+  }
+}
+
+/* ---------------- 自动模式清单 ---------------- */
+
+function isValidRuleText(value) {
+  if (!value || /\s/.test(value)) return false;
+  if (value === '*') return true;
+  return (
+    /^[a-z0-9*:][a-z0-9*.:-]*$/i.test(value) &&
+    (value.includes('.') || value.includes('*') || value.includes(':'))
+  );
+}
+
+function ruleType(rule) {
+  if (rule === '*') return '全部域名';
+  if (rule.startsWith('*.')) return '仅子域';
+  if (rule.includes('*')) return '通配符';
+  return '根域及子域';
+}
+
+function parseRuleInput(text, existingRules) {
+  const existing = new Set((existingRules || []).map((rule) => rule.toLowerCase()));
+  const seen = new Set();
+  const accepted = [];
+  const invalidItems = [];
+  let duplicates = 0;
+  let invalid = 0;
+  String(text)
+    .split(/[\n,，;；]+/)
+    .forEach((part) => {
+      const raw = part.trim();
+      if (!raw || raw.startsWith('#')) return;
+      const rule = normalizeRule(raw);
+      if (!rule) {
+        invalid += 1;
+        if (invalidItems.length < 3) invalidItems.push(raw);
+        return;
+      }
+      if (rule === 'rule' || rule === 'type') return;
+      if (!isValidRuleText(rule)) {
+        invalid += 1;
+        if (invalidItems.length < 3) invalidItems.push(raw);
+        return;
+      }
+      if (existing.has(rule) || seen.has(rule)) {
+        duplicates += 1;
+        return;
+      }
+      seen.add(rule);
+      accepted.push(rule);
+    });
+  return { accepted, duplicates, invalid, invalidItems };
+}
+
+function visibleRules() {
+  const rules = state && Array.isArray(state.whitelist) ? state.whitelist : [];
+  return normalizeWhitelist(rules.join('\n'));
+}
+
+function setRulesFeedback(detail) {
+  const hasDetail = Boolean(detail);
+  if (hasDetail) hideToast();
+  if (els.rulesFeedback) els.rulesFeedback.hidden = !hasDetail;
+  if (els.rulesError) els.rulesError.hidden = !hasDetail;
+  if (els.rulesErrorText) els.rulesErrorText.textContent = hasDetail ? detail : '';
+}
+
+function renderRules() {
+  if (!els.rulesList) return;
+  const rules = visibleRules();
+  els.ruleCount.textContent = String(rules.length);
+  els.rulesList.textContent = '';
+  if (els.rulesEmpty) els.rulesEmpty.hidden = rules.length > 0;
+  els.rulesList.hidden = rules.length === 0;
+  if (els.exportRulesBtn) els.exportRulesBtn.disabled = rules.length === 0;
+  rules.forEach((rule, index) => {
+    const row = document.createElement('div');
+    row.className = 'rule-row';
+    row.dataset.rule = rule;
+    const num = document.createElement('span');
+    num.className = 'rule-row__index';
+    num.textContent = String(index + 1).padStart(2, '0');
+    const value = document.createElement('span');
+    value.className = 'rule-row__value';
+    value.textContent = rule;
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.textContent = ruleType(rule);
+    const meta = document.createElement('span');
+    meta.className = 'rule-row__meta';
+    meta.textContent = rule.includes('*') ? '通配匹配整个 host' : '命中后走默认账户';
+    const actions = document.createElement('div');
+    actions.className = 'rule-row__actions';
+    actions.append(makeButton('删除', 'btn btn--sm btn--danger', () => deleteRule(rule)));
+    row.append(num, value, chip, meta, actions);
+    els.rulesList.append(row);
+  });
+  updateRulesHint();
+}
+
+function updateRulesHint() {
+  if (!els.rulesHint) return;
+  const text = els.batchRules.value || '';
+  if (!text.trim()) {
+    els.rulesHint.textContent = '将添加 0 条；跳过 0 条重复。';
+    return;
+  }
+  const result = parseRuleInput(text, visibleRules());
+  const invalidText = result.invalid
+    ? `，${result.invalid} 条无法识别${result.invalidItems.length ? `（${result.invalidItems.join('、')}）` : ''}`
+    : '';
+  els.rulesHint.textContent = `将添加 ${result.accepted.length} 条；跳过 ${result.duplicates} 条重复${invalidText}。`;
+}
+
+async function persistRules(rules) {
+  const res = await send({ type: 'SET_WHITELIST', whitelist: rules });
+  if (res && res.state) state = res.state;
+  if (!res.ok) throw new Error(res.error || '保存清单失败');
+  await refresh();
+}
+
+async function addRulesFromText(text, verb = '添加') {
+  const existing = visibleRules();
+  const result = parseRuleInput(text, existing);
+  if (!result.accepted.length) {
+    const detail = result.invalid
+      ? `无法识别 ${result.invalid} 条规则：支持 example.com、*.example.com、*keyword*，且不能包含空格。`
+      : `输入的 ${result.duplicates} 条规则均已在清单中，没有重复添加。`;
+    setRulesFeedback(detail);
+    return false;
+  }
+  try {
+    await persistRules([...existing, ...result.accepted]);
+  } catch (err) {
+    setRulesFeedback(err.message);
+    return false;
+  }
+  setRulesFeedback('');
+  const skipped = result.duplicates + result.invalid;
+  toast(`已${verb} ${result.accepted.length} 条规则${skipped ? `，跳过 ${skipped} 条重复 / 无效` : ''}`);
+  return true;
+}
+
+async function addBatchRules() {
+  const text = els.batchRules.value || '';
+  if (!text.trim()) {
+    setRulesFeedback('请输入规则，可用逗号或换行分隔多条。');
+    els.batchRules.focus();
+    return;
+  }
+  const ok = await addRulesFromText(text, '添加');
+  if (ok) {
+    els.batchRules.value = '';
+    updateRulesHint();
+  }
+  els.batchRules.focus();
+}
+
+async function importRulesFile(file) {
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const ok = await addRulesFromText(text, '导入');
+    if (!ok) {
+      setRulesFeedback(`文件「${file.name}」中没有可新增的有效规则。`);
+    }
+  } catch (err) {
+    setRulesFeedback(`读取文件失败：${err.message}`);
+  } finally {
+    if (els.ruleFileInput) els.ruleFileInput.value = '';
+  }
+}
+
+function exportRules() {
+  const rules = visibleRules();
+  if (!rules.length) {
+    toast('清单为空，没有可导出的规则', true);
+    return;
+  }
+  const content = `${rules.join('\n')}\n`;
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'proxy-router-auto-rules.txt';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast(`已导出 ${rules.length} 条规则到 proxy-router-auto-rules.txt`);
+}
+
+function deleteRule(rule) {
+  confirmAction({
+    title: '删除规则',
+    message: `确定从自动模式清单删除「${rule}」吗？删除后该站点将按全局模式处理。`,
+    onConfirm: async () => {
+      try {
+        await persistRules(visibleRules().filter((item) => item !== rule));
+        setRulesFeedback('');
+        toast(`已删除规则「${rule}」`);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+  });
+}
+
+/* ---------------- 全局与高级 ---------------- */
+
+function renderPac() {
+  if (!els.pacPreview) return;
+  if (diagnostics.pacScript) {
+    els.pacPreview.textContent = diagnostics.pacScript;
+  } else if (diagnostics.pacError) {
+    els.pacPreview.textContent = `PAC 生成失败：${diagnostics.pacError}`;
+  } else {
+    els.pacPreview.textContent = '当前使用「直连」或「代理」且没有站点绑定，不需要 PAC 脚本。新增站点绑定后会自动切换到 PAC。';
+  }
+}
+
+function render() {
+  if (!state) return;
+  renderStatus();
+  renderAccounts();
+  renderBindingAccountSelect();
+  renderBindings();
+  renderRules();
+  if (els.bypassLocal) els.bypassLocal.checked = state.auto.bypassLocal !== false;
+  renderPac();
+  if (els.bindingAccount) els.bindingAccount.disabled = els.bindingAction.value !== 'proxy';
+}
+
+/* ---------------- 数据操作 ---------------- */
+
+async function refresh() {
+  try {
+    const res = await send({ type: 'GET_STATE' });
+    if (!res.ok) {
+      toast(res.error || '读取状态失败', true);
+      return;
+    }
+    state = res.state;
+    diagnostics = res.diagnostics || {};
+    render();
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+async function setMode(mode) {
+  try {
+    const res = await send({ type: 'SET_MODE', mode });
+    if (res.state) state = res.state;
+    await refresh();
+    if (!res.ok) {
+      toast(res.error || '应用代理设置失败', true);
+      return;
+    }
+    toast(`已切换为「${modeById(mode).label}」模式`);
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+async function setDefaultAccount(accountId) {
+  try {
+    const res = await send({ type: 'SET_DEFAULT_ACCOUNT', accountId });
+    if (res.state) state = res.state;
+    await refresh();
+    if (!res.ok) {
+      toast(res.error || '设置默认账户失败', true);
+      return;
+    }
+    const account = findAccount(state, accountId);
+    toast(`默认账户已设为「${account ? account.name : '账户'}」`);
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+function resetAccountForm() {
+  editingAccountId = null;
+  els.accountEditorTitle.textContent = '添加账户';
+  els.saveAccountBtn.textContent = '添加账户';
+  els.cancelEditBtn.hidden = true;
+  els.accountName.value = '';
+  els.accountScheme.value = 'http';
+  els.accountHost.value = '';
+  els.accountPort.value = String(PROTOCOLS.find((p) => p.id === 'http').defaultPort);
+  els.accountUsername.value = '';
+  els.accountPassword.value = '';
+  showError(els.accountError, els.accountErrorText, '');
+}
+
+function beginEditAccount(account) {
+  editingAccountId = account.id;
+  els.accountEditorTitle.textContent = `编辑账户：${account.name}`;
+  els.saveAccountBtn.textContent = '保存修改';
+  els.cancelEditBtn.hidden = false;
+  els.accountName.value = account.name;
+  els.accountScheme.value = account.scheme;
+  els.accountHost.value = account.host;
+  els.accountPort.value = String(account.port);
+  els.accountUsername.value = account.username || '';
+  els.accountPassword.value = account.password || '';
+  showError(els.accountError, els.accountErrorText, '');
+  els.accountName.focus();
+}
+
+async function saveAccount() {
+  const scheme = els.accountScheme.value;
+  const port = Number(String(els.accountPort.value).trim());
+  const candidate = { scheme, host: els.accountHost.value.trim(), port };
+  const checked = validateProxy(candidate);
+  if (!checked.ok) {
+    hideToast();
+    showError(els.accountError, els.accountErrorText, checked.error);
+    return;
+  }
+  const username = els.accountUsername.value.trim();
+  const account = {
+    ...(editingAccountId ? { id: editingAccountId } : {}),
+    name: els.accountName.value.trim(),
+    ...candidate,
+  };
+  if (username) {
+    account.username = username;
+    account.password = els.accountPassword.value;
+  } else {
+    account.username = '';
+    account.password = '';
+  }
+  try {
+    const editing = Boolean(editingAccountId);
+    const res = await send({ type: 'SET_ACCOUNT', account });
+    if (res && res.state) state = res.state;
+    if (!res.ok) {
+      hideToast();
+      showError(els.accountError, els.accountErrorText, res.error || '保存账户失败');
+      return;
+    }
+    resetAccountForm();
+    await refresh();
+    toast(editing ? `已保存账户「${account.name || '账户'}」` : `已添加账户「${account.name || '账户'}」`);
+  } catch (err) {
+    hideToast();
+    showError(els.accountError, els.accountErrorText, err.message);
+  }
+}
+
+function deleteAccount(account) {
+  const isDefault = account.id === state.defaultAccountId;
+  const isOnlyAccount = (state.accounts || []).length === 1;
+  let message;
+  if (isDefault && isOnlyAccount) {
+    message = `确定删除「${account.name}」吗？它是唯一的代理账户，删除后所有流量将改为直连。`;
+  } else if (isDefault) {
+    message = `确定删除「${account.name}」吗？它当前是默认账户，删除后会自动把列表中的第一个账户设为默认账户。`;
+  } else {
+    message = `确定删除「${account.name}」吗？使用它的站点绑定会回退到默认账户。`;
+  }
+  confirmAction({
+    title: '删除代理账户',
+    message,
+    onConfirm: async () => {
+      try {
+        const res = await send({ type: 'DELETE_ACCOUNT', accountId: account.id });
+        if (res && res.state) state = res.state;
+        if (!res.ok) {
+          toast(res.error || '删除账户失败', true);
+          return;
+        }
+        if (editingAccountId === account.id) resetAccountForm();
+        await refresh();
+        toast(`已删除账户「${account.name}」`);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+  });
+}
+
+async function addBinding() {
+  showError(els.bindingError, els.bindingErrorText, '');
+  const pattern = els.bindingPattern.value.trim();
+  if (!pattern) {
+    hideToast();
+    showError(els.bindingError, els.bindingErrorText, '请输入域名规则');
+    return;
+  }
+  const action = els.bindingAction.value;
+  const accountId = action === 'proxy' ? els.bindingAccount.value || 'default' : 'default';
+  try {
+    const res = await send({ type: 'SET_BINDING', pattern, action, accountId });
+    if (res && res.state) state = res.state;
+    if (!res.ok) {
+      hideToast();
+      showError(els.bindingError, els.bindingErrorText, res.error || '添加绑定失败');
+      return;
+    }
+    els.bindingPattern.value = '';
+    await refresh();
+    toast(`已保存站点绑定 ${pattern}`);
+  } catch (err) {
+    hideToast();
+    showError(els.bindingError, els.bindingErrorText, err.message);
+  }
+}
+
+function deleteBinding(binding) {
+  confirmAction({
+    title: '删除站点绑定',
+    message: `确定删除「${binding.pattern}」的绑定吗？删除后这个站点会重新按全局模式处理。`,
+    onConfirm: async () => {
+      try {
+        const res = await send({ type: 'DELETE_BINDING', pattern: binding.pattern });
+        if (res && res.state) state = res.state;
+        if (!res.ok) {
+          toast(res.error || '删除绑定失败', true);
+          return;
+        }
+        await refresh();
+        toast(`已删除绑定 ${binding.pattern}`);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+  });
+}
+
+async function saveAutoOptions() {
+  try {
+    const res = await send({ type: 'SET_AUTO_OPTIONS', auto: { bypassLocal: els.bypassLocal.checked } });
+    state = res.state;
+    await refresh();
+    toast(res.ok ? '自动模式选项已保存' : res.error || '保存失败', !res.ok);
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+function resetAll() {
+  openDialog('reset');
+}
+
+async function confirmResetAll() {
+  closeDialogs();
+  try {
+    const res = await send({ type: 'RESET_STATE' });
+    if (res.state) state = res.state;
+    resetAccountForm();
+    await refresh();
+    showView('accounts');
+    if (!res.ok) {
+      toast(res.error || '恢复默认设置失败', true);
+      return;
+    }
+    toast('已恢复默认设置');
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+function showPac() {
+  showView('general');
+  const details = document.querySelector('.pac-details');
+  if (details) {
+    details.open = true;
+    details.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+/* ---------------- 事件 ---------------- */
+
+const actions = {
+  refresh: () => refresh(),
+  'show-pac': showPac,
+  reset: resetAll,
+  'confirm-reset': confirmResetAll,
+  'new-account': () => {
+    showView('accounts');
+    els.accountName.focus();
+    els.accountName.scrollIntoView({ block: 'center' });
+  },
+  'clear-account-form': () => {
+    resetAccountForm();
+    toast('表单已清空');
+  },
+  'focus-binding': () => {
+    els.bindingPattern.focus();
+    els.bindingPattern.scrollIntoView({ block: 'center' });
+  },
+  'focus-rules': () => {
+    els.batchRules.focus();
+    els.batchRules.scrollIntoView({ block: 'center' });
+  },
+  'import-rules': () => {
+    showView('rules');
+    els.ruleFileInput.click();
+  },
+  'export-rules': exportRules,
+  help: () => openDialog('help'),
+  about: () => openDialog('about'),
+};
+
+function bindEvents() {
+  els.modeOptions.forEach((button) => {
+    button.addEventListener('click', () => setMode(button.dataset.mode));
+  });
+  els.saveAccountBtn.addEventListener('click', saveAccount);
+  els.cancelEditBtn.addEventListener('click', () => {
+    resetAccountForm();
+    renderAccounts();
+  });
+  els.accountScheme.addEventListener('change', () => {
+    const protocol = PROTOCOLS.find((p) => p.id === els.accountScheme.value);
+    if (protocol && !els.accountPort.value.trim()) els.accountPort.value = String(protocol.defaultPort);
+  });
+  [els.accountName, els.accountHost, els.accountPort, els.accountUsername, els.accountPassword].forEach((input) => {
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        saveAccount();
+      }
+    });
+  });
+
+  els.bindingAction.addEventListener('change', () => {
+    els.bindingAccount.disabled = els.bindingAction.value !== 'proxy';
+  });
+  els.addBindingBtn.addEventListener('click', addBinding);
+  els.bindingPattern.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') addBinding();
+  });
+
+  els.batchRules.addEventListener('input', updateRulesHint);
+  els.batchRules.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      addBatchRules();
+    }
+  });
+  els.addRulesBtn.addEventListener('click', addBatchRules);
+  els.ruleFileInput.addEventListener('change', () => {
+    const file = els.ruleFileInput.files && els.ruleFileInput.files[0];
+    importRulesFile(file);
+  });
+
+  els.bypassLocal.addEventListener('change', saveAutoOptions);
+  els.resetBtn.addEventListener('click', resetAll);
+
+  document.addEventListener('click', (event) => {
+    const target = event.target.closest('[data-action]');
+    if (!target) return;
+    const action = target.dataset.action;
+    if (!(action in actions)) return;
+    closeMenus();
+    actions[action](target);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      closeMenus();
+      closeDialogs();
+    }
+    if (event.key === 'F1') {
+      event.preventDefault();
+      openDialog('help');
+    }
+  });
+
+  bindViewLinks();
+  bindMenus();
+  bindDialogs();
+}
+
+/* ---------------- 启动 ---------------- */
+
+bindEvents();
+resetAccountForm();
+showView((location.hash || '#accounts').slice(1));
+
+try {
+  const manifest = chrome.runtime.getManifest();
+  els.version.textContent = `v${manifest.version}`;
+  els.versionFooter.textContent = manifest.version;
+  if (els.aboutVersion) {
+    els.aboutVersion.textContent = `v${manifest.version} · Manifest V3 · Chrome / Edge 120+`;
+  }
+} catch {
+  /* ignore */
+}
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes[STORAGE_KEY]) refresh();
+});
+
+refresh();

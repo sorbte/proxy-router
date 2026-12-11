@@ -1,0 +1,18 @@
+node_modules/
+dist/
+artifacts/
+*.log
+__pycache__/
+*.pyc
+.tmp/
+
+# Local-only test suites and working notes; not part of the public repository.
+tests/
+.design-source/
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

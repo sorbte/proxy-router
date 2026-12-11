@@ -1,0 +1,61 @@
+/* ==========================================================================
+   Proxy Router · 复古桌面（Retro Desktop）
+   青色桌面 / 灰色凸起窗口 / 深蓝标题栏 · 直角 · 无渐变 · 两层斜面边
+   ========================================================================== */
+:root {
+  /* ---- 颜色（按角色固定） ---- */
+  --color-desktop: #3fa3a3;        /* 桌面底色 */
+  --color-window: #c6c6c6;         /* 窗口、卡片、按钮面 */
+  --color-text: #000000;           /* 正文、标题 */
+  --color-muted: #0c2a2a;          /* 次要文字 */
+  --color-primary: #0b1f8c;        /* 主色：标题栏、选中、主按钮 */
+  --color-primary-hover: #13299f;  /* 主色按钮悬停（同色相提亮一档） */
+  --color-primary-ink: #ffffff;    /* 主色上的字 */
+  --color-accent: #ffffff;         /* 点缀：只做图形与色块，不用于写字 */
+  --color-link: #0b1f8c;           /* 链接与强调小字 */
+  --color-field: #ffffff;          /* 输入框、列表底（其上文字用 #000000） */
+  --color-field-alt: #e8e8e8;      /* 只读字段底 */
+  --color-surface-hover: #d4d4d4;  /* 按钮悬停（C6C6C6 提亮一档） */
+  --color-row-hover: #ececec;      /* 列表行悬停 */
+  --color-list-rule: #dcdcdc;      /* 白色列表内细线 */
+  --color-placeholder: #6b6b6b;    /* 输入占位（保证白底可读） */
+
+  /* ---- 斜面边：一亮一暗两层 ---- */
+  --bevel-light: #ffffff;
+  --bevel-hi: #dfdfdf;
+  --bevel-lo: #808080;
+  --bevel-dark: #0a0a0a;
+
+  --bevel-out: inset -1px -1px var(--bevel-dark), inset 1px 1px var(--bevel-light),
+    inset -2px -2px var(--bevel-lo), inset 2px 2px var(--bevel-hi);
+  --bevel-in: inset 1px 1px var(--bevel-dark), inset -1px -1px var(--bevel-light),
+    inset 2px 2px var(--bevel-lo), inset -2px -2px var(--bevel-hi);
+  --bevel-out-thin: inset -1px -1px var(--bevel-dark), inset 1px 1px var(--bevel-light);
+  --bevel-in-thin: inset 1px 1px var(--bevel-dark), inset -1px -1px var(--bevel-light);
+  --bevel-field: inset 1px 1px var(--bevel-lo), inset -1px -1px var(--bevel-light);
+  --bevel-etched: inset 1px 1px var(--bevel-lo), inset -1px -1px var(--bevel-light);
+
+  /* ---- 字体 ---- */
+  --font-display: "Helvetica Neue", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-sans: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+
+  /* ---- 字号（桌面软件密度，12px 为正文基准） ---- */
+  --text-2xs: 12px;
+  --text-xs: 12px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-xl: 18px;
+
+  /* ---- 间距（2px 基准） ---- */
+  --space-2: 4px;
+  --space-4: 8px;
+  --space-6: 16px;
+
+  /* ---- 尺寸 ---- */
+  --titlebar-h: 28px;
+  --menubar-h: 26px;
+  --statusbar-h: 26px;
+  --control-h: 26px;
+}
