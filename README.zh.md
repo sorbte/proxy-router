@@ -69,14 +69,14 @@ Chrome / Edge 不会自动更新“已解压”的扩展。因此 Proxy Router �
 .\scripts\install.ps1
 
 # 或使用离线包更新
-.\scripts\install.ps1 -Source .\proxy-router-extension-v1.1.1.zip
+.\scripts\install.ps1 -Source .\proxy-router-extension-v1.1.2.zip
 ```
 
 **Linux / macOS**
 
 ```bash
 ./scripts/install.sh                                                    # GitHub 最新 Release
-./scripts/install.sh --source ./proxy-router-extension-v1.1.1.zip       # 离线包
+./scripts/install.sh --source ./proxy-router-extension-v1.1.2.zip       # 离线包
 ```
 
 脚本会下载最新 Release 附件（或使用本地 zip），校验 SHA256，替换固定目录中的文件，并打印下一步操作。之后打开 `chrome://extensions`，对 Proxy Router 点 **重新加载**。**不要“移除/卸载”扩展**——卸载会清空扩展的本地设置。

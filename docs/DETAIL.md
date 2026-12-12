@@ -27,6 +27,7 @@ The extension has one writer and two read/write clients:
 | Service worker | `extension/src/background.js` | Owns the state, applies `chrome.proxy`, answers the message API, registers the auth listener, reconciles on wake-up |
 | PAC and matching | `extension/src/lib/pac.js` | Pure functions: rule normalization, host matching, binding sorting, PAC generation, proxy validation |
 | Routing | `extension/src/lib/route.js` | Pure function: resolves the effective route for a host and renders it as text |
+| Proxy authentication | `extension/src/lib/auth.js` | Pure function: picks the account for a proxy 407 challenge, including challenges without a `challenger` |
 | State | `extension/src/lib/state.js` | Defaults, normalization, migration, `chrome.storage.local` load/save |
 | Serial queue | `extension/src/lib/serial.js` | Orders asynchronous work; keeps a cold-start reconcile behind a user action or vice versa |
 | Formatting | `extension/src/lib/format.js` | UI strings for modes, accounts and protocols |
@@ -286,14 +287,20 @@ The handler:
 
 1. Ignores non-proxy challenges (`details.isProxy !== true`), so a site's own 401 is left to
    the browser.
-2. Reads the challenger host and port.
-3. Finds an account with the same host and port that has a username.
+2. Reads the challenger host and port. Chromium can omit them for HTTPS-proxy challenges
+   (for example background requests made by the Edge / Chrome new-tab page); when that
+   happens the handler uses the account the request is actually routed to, or the only
+   credential-bearing account, instead of answering empty.
+3. When the challenger is known, only accounts with the same host (and port, when provided)
+   are considered; multiple matches prefer the request's actual route and then the default
+   account.
 4. Answers with `{ authCredentials: { username, password } }`; otherwise it answers `{}` and
-   the browser's default behavior applies.
+   the browser's default behavior applies. It never answers with credentials for a challenge
+   that names a different proxy.
 
 HTTP and HTTPS proxies use Basic authentication; SOCKS5 uses its username/password method.
-NTLM, Digest and Kerberos are not implemented. Credentials are only ever sent to the proxy
-server that issued the challenge.
+NTLM, Digest and Kerberos are not implemented. Credentials are only ever sent to the
+configured proxy.
 
 ## Exit IP check
 
@@ -419,6 +426,7 @@ scripts (or by extracting it over the loaded folder) and a Reload; stored data i
 | Proxy connection errors after switching | Proxy host/port wrong or the proxy is down | Check the account, then use the exit-IP check to confirm the route |
 | Popup keeps showing the old route | A page keeps an already-open connection | Reload the page |
 | Proxy auth is rejected (407) | No account matches the challenger host and port, or the credentials are wrong | Check the account's host, port, username and password; the match is exact |
+| A proxy login dialog appears on the browser's new-tab page although credentials are configured | Browser-UI requests can challenge without a `challenger`, or cannot be intercepted by extensions at all | Update to 1.1.2+; if it persists, add a Direct site binding for the browser service domain shown in the dialog (for example `bing.com`, `msn.cn`) |
 | Exit-IP check fails | Probe endpoints unreachable through that route, or the network blocks them | Check the proxy and connectivity; failure text lists every attempted endpoint |
 | `npm run pack` fails with a version mismatch | `manifest.json` and `package.json` versions differ | Set both to the same version |
 

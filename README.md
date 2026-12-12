@@ -95,14 +95,14 @@ accounts, site bindings, allowlist) stay the same, so nothing needs to be config
 .\scripts\install.ps1
 
 # or update from an offline package
-.\scripts\install.ps1 -Source .\proxy-router-extension-v1.1.1.zip
+.\scripts\install.ps1 -Source .\proxy-router-extension-v1.1.2.zip
 ```
 
 **Linux / macOS**
 
 ```bash
 ./scripts/install.sh                                                    # latest GitHub release
-./scripts/install.sh --source ./proxy-router-extension-v1.1.1.zip       # offline package
+./scripts/install.sh --source ./proxy-router-extension-v1.1.2.zip       # offline package
 ```
 
 The scripts download the latest release asset (or use the local zip), verify its SHA256,

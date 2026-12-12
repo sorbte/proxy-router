@@ -22,7 +22,6 @@ import {
   defaultAccountOf,
   defaultState,
   findAccount,
-  findAuthAccount,
   loadState,
   newAccountId,
   sanitizeState,
@@ -32,6 +31,7 @@ import {
 import { levelOfControlText } from './lib/format.js';
 import { createSerialQueue } from './lib/serial.js';
 import { effectiveModeId, resolveRoute } from './lib/route.js';
+import { pickProxyAuthAccount } from './lib/auth.js';
 import {
   LATEST_RELEASE_API,
   RELEASES_PAGE,
@@ -704,11 +704,6 @@ let authListenerRegistered = false;
  */
 async function handleProxyAuthChallenge(details) {
   if (!details || details.isProxy !== true) return {};
-  const challenger = details.challenger || {};
-  const host = typeof challenger.host === 'string' ? challenger.host : '';
-  const port = Number(challenger.port);
-  if (!host || !port) return {};
-
   let state = cachedState;
   if (!state) {
     try {
@@ -718,7 +713,7 @@ async function handleProxyAuthChallenge(details) {
       return {};
     }
   }
-  const account = findAuthAccount(state.accounts || [], host, port);
+  const account = pickProxyAuthAccount(state, details);
   if (!account) return {};
   return {
     authCredentials: {

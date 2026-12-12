@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.2] - 2026-12-12
+
+### Fixed
+
+- **Proxy authentication when the challenge omits `challenger`.** Chromium can omit the
+  challenger host or port for HTTPS-proxy 407 challenges (for example background requests
+  made by the Edge / Chrome new-tab page). The auth handler used to answer empty in that
+  case, so the browser showed its own proxy login dialog even though an account with a
+  username and password was configured. It now falls back to the account the request is
+  actually routed to, or the only credential-bearing account, and only refuses when a
+  challenge names a different proxy (credentials are never sent to an unknown proxy).
+
 ## [1.1.1] - 2026-12-12
 
 ### Changed
