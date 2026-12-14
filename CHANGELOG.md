@@ -4,6 +4,44 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-14
+
+### Added
+
+- **Configuration backup and restore.** Settings → 备份与恢复 exports every proxy account
+  (optionally without the username and password), every site binding, the auto-mode
+  allowlist, the global mode and the advanced options into a single UTF-8 JSON file, and
+  imports it back on another machine. The file records the backup format version, the data
+  schema version and the extension version that produced it, and carries a SHA-256 checksum of
+  the configuration.
+- **Import compatibility checks.** Before anything is written, the importer verifies the
+  format marker, the backup format version and the data version. A file from a newer format or
+  a newer data schema is refused with an explanation (update the extension first); older data
+  is migrated through the normal normalization path; a different extension version is
+  reported as a warning; a checksum mismatch, a credential-free backup, dropped invalid
+  accounts, merged bindings and rules, or an empty backup each produce a warning instead of a
+  silent write. The settings page previews the selected file — source version, data version,
+  export time, counts, the mode and default account it would restore, checksum state — before
+  the overwrite confirmation.
+- **Import rollback.** The configuration being replaced is saved as a one-slot snapshot in
+  `chrome.storage.local`; 撤销导入 restores it once and then clears it. If the snapshot cannot
+  be written, the import is cancelled, so an undo path always exists.
+- **Backup entries in the menu bar.** 文件 → 导出配置备份… / 导入配置备份…, and a 备份与恢复
+  view in the sidebar and the 视图 menu.
+
+### Changed
+
+- Version 1.2.0.
+- Documentation: the README, the manual and the security notes now state that proxy
+  credentials are written into a backup file when the user exports one with credentials
+  enabled, instead of claiming credentials are never exported.
+
+### Security
+
+- A backup exported with credentials contains the proxy passwords in plain text. The settings
+  page says so, the checkbox can produce a credential-free copy, the file is written only
+  where the user saves it, and neither direction performs a network request.
+
 ## [1.1.2] - 2026-12-12
 
 ### Fixed

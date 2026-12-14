@@ -26,6 +26,10 @@ HTTP / HTTPS / SOCKS5 proxies, with per-site rules that override the global mode
 - **Self-healing configuration.** The service worker re-applies the proxy settings on
   startup, install/update and every wake-up, reads the value back, and reports when another
   extension or an enterprise policy has taken control.
+- **Backup and restore.** Export every account, site binding, allowlist rule and option into
+  one JSON file, then import it on another machine. Import checks the backup format, the data
+  schema and the producing extension version first, previews the contents, and keeps a
+  one-click undo of the configuration it replaces.
 - **Local-only state.** Accounts, bindings and rules live in `chrome.storage.local`.
   Nothing is synced or uploaded, and there is no telemetry.
 
@@ -95,14 +99,14 @@ accounts, site bindings, allowlist) stay the same, so nothing needs to be config
 .\scripts\install.ps1
 
 # or update from an offline package
-.\scripts\install.ps1 -Source .\proxy-router-extension-v1.1.2.zip
+.\scripts\install.ps1 -Source .\proxy-router-extension-v1.2.0.zip
 ```
 
 **Linux / macOS**
 
 ```bash
 ./scripts/install.sh                                                    # latest GitHub release
-./scripts/install.sh --source ./proxy-router-extension-v1.1.2.zip       # offline package
+./scripts/install.sh --source ./proxy-router-extension-v1.2.0.zip       # offline package
 ```
 
 The scripts download the latest release asset (or use the local zip), verify its SHA256,
@@ -152,7 +156,7 @@ in the UI, with an English gloss.
 
 ### Options
 
-One page with four views, reachable from the sidebar or the menu bar:
+One page with five views, reachable from the sidebar or the menu bar:
 
 | View | Contents |
 | --- | --- |
@@ -160,9 +164,29 @@ One page with four views, reachable from the sidebar or the menu bar:
 | Site bindings (`站点绑定`) | List and delete bindings, add one manually (domain → Direct or an account) |
 | Auto-mode allowlist (`自动模式清单`) | Rule list with per-rule delete, bulk add, `.txt` / `.csv` import, `.txt` export, live duplicate counting, empty state |
 | Global & advanced (`全局与高级`) | Mode cards, local-network bypass switch, PAC preview, restore defaults |
+| Backup & restore (`备份与恢复`) | Export the whole configuration (optionally without credentials), import with version checks and a preview, undo the last import |
 
 Destructive actions ask for confirmation; validation errors, save confirmations and
 proxy-application errors are shown inline.
+
+### Backup and restore
+
+`备份与恢复` moves a complete configuration between profiles or machines.
+
+- **Export** writes every account, site binding, allowlist rule, the global mode and the
+  advanced options into one UTF-8 JSON file named
+  `proxy-router-backup-v<version>-<yyyymmdd-hhmm>.json`. Including the account usernames and
+  passwords is on by default, because a migrated authenticated proxy would otherwise stop
+  working; clear the checkbox to write a credential-free copy. The file is plain text, so
+  store it like a password.
+- **Import** parses the file and shows a preview before anything is written: source version,
+  data version, export time, counts, the mode and default account it would restore, the
+  checksum state, and one line per warning. Import refuses a file whose format or data schema
+  is newer than the running extension and asks you to update first; older data is migrated,
+  a checksum mismatch only warns, and unknown or invalid entries are dropped with a warning.
+- **Rollback.** The configuration being replaced is saved as a one-slot snapshot before the
+  write. `撤销导入` (Undo import) restores it once and then clears it; if the snapshot cannot
+  be saved, the import is cancelled so the undo path always exists.
 
 ### Rules and matching
 
@@ -194,8 +218,12 @@ the whole PAC script.
   not read or modify page content.
 - Accounts, bindings and rules are stored in `chrome.storage.local`, which is not synced.
   Proxy passwords are stored in plain text in that local store. Credentials are sent only to
-  the configured proxy that issues an authentication challenge; they are never synced,
-  uploaded or shared with any other party.
+  the configured proxy that issues an authentication challenge. They leave the extension only
+  in a backup file that you export yourself (and only when the credentials option is on); the
+  extension never uploads or shares them.
+- A backup file that includes credentials contains the proxy passwords in plain text. Treat
+  it as a secret, keep it out of shared folders and sync clients you do not control, and
+  delete it when it is no longer needed.
 - Exit IP checks contact public IP-echo services (ipinfo.io, icanhazip.com, ifconfig.me,
   ip-api.com) and only receive the requesting IP. They run when you press the button.
 - **Help → Check for updates** contacts `api.github.com` only when you click it; it sends no
@@ -223,9 +251,9 @@ proxy-router/
 │   ├── icons/               # 16/32/48/128 px
 │   └── src/
 │       ├── background.js    # service worker: state machine, proxy application, message API
-│       ├── lib/             # pure modules: PAC, routing, state, serial queue, formatting
+│       ├── lib/             # pure modules: PAC, routing, state, backup, serial queue, formatting
 │       ├── popup/           # toolbar popup
-│       ├── options/         # settings page (four views)
+│       ├── options/         # settings page (five views)
 │       └── shared/          # design tokens and component styles
 ├── server/                  # optional proxy server for manual testing (Python standard library)
 ├── scripts/                 # installer/update scripts, syntax check, icon generator, packaging
@@ -260,7 +288,8 @@ directory.
   old route until they are closed.
 - Exit IP checks need outbound access to the public probe services; networks that block
   them report a failed check.
-- Credentials are stored locally in plain text (see security notes) and are not exported.
+- Credentials are stored locally in plain text (see security notes). They are written into a
+  backup file only when you export one with the credentials option enabled.
 - The registrable-domain heuristic for popup quick-binding uses a built-in list of common
   public suffixes, not the full Public Suffix List. A domain under an unlisted multi-label
   suffix may be bound more broadly than intended; use the settings page to bind an exact

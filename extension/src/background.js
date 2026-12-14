@@ -8,10 +8,18 @@
  *     - 无绑定时：直连 → direct；代理 → fixed_servers(默认账户)；自动 → PAC；
  *  3. 给 popup 与 options 提供消息接口（账户增删改、默认账户、站点绑定）；
  *  4. 浏览器启动、扩展安装/更新、SW 唤醒时 reconcile（自愈）；
- *  5. 「检测出口 IP」测试能力。
+ *  5. 「检测出口 IP」测试能力；
+ *  6. 配置备份的导出、导入与导入前快照撤销。
  */
 
 import { BASE_ICONS, EXIT_PROBES, MODE_ICONS, MODES } from './lib/constants.js';
+import {
+  BACKUP_STORAGE_KEY,
+  backupFilename,
+  backupToText,
+  buildBackup,
+  parseBackup,
+} from './lib/backup.js';
 import {
   buildPacScript,
   fixedServersValue,
@@ -497,6 +505,151 @@ async function reconcile(reason) {
 }
 
 // ---------------------------------------------------------------------------
+// 配置备份（导出 / 导入 / 导入前快照撤销）
+// ---------------------------------------------------------------------------
+
+/** 当前扩展版本：写入备份信封，参与导入时的版本比对。 */
+function extensionVersion() {
+  try {
+    return String(chrome.runtime.getManifest().version || '');
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 导出当前配置。只读快照，不进串行队列，避免占用写入通道。
+ * @param {{includeCredentials?:boolean}|null} message
+ */
+async function handleExportBackup(message) {
+  const includeCredentials = !(message && message.includeCredentials === false);
+  const state = await getState(true);
+  const version = extensionVersion();
+  try {
+    const backup = await buildBackup(state, { includeCredentials, extensionVersion: version });
+    return {
+      ok: true,
+      filename: backupFilename(version),
+      text: backupToText(backup),
+      includeCredentials,
+      counts: backup.counts,
+      createdAt: backup.createdAt,
+    };
+  } catch (err) {
+    return { ok: false, error: '导出备份失败：' + (err && err.message ? err.message : String(err)) };
+  }
+}
+
+/**
+ * 把「当前配置」写入单槽快照，供导入后一键撤销。
+ * 快照写失败时必须中止导入：否则用户以为可以撤销，实际没有退路。
+ */
+async function saveRollbackSnapshot(state) {
+  const snapshot = await buildBackup(state, {
+    includeCredentials: true,
+    extensionVersion: extensionVersion(),
+  });
+  await chrome.storage.local.set({ [BACKUP_STORAGE_KEY]: snapshot });
+  return snapshot;
+}
+
+/**
+ * 导入备份：版本匹配校验 → 保存撤销快照 → 覆盖当前配置 → 应用代理设置。
+ * 版本校验在后台再执行一次：设置页的预检只用于展示，不能作为写入依据。
+ */
+async function handleImportBackup(message) {
+  const text = message && typeof message.text === 'string' ? message.text : '';
+  if (!text.trim()) return { ok: false, error: '没有可导入的备份内容' };
+  const version = extensionVersion();
+
+  return enqueue(async () => {
+    const parsed = await parseBackup(text, { currentExtensionVersion: version });
+    if (!parsed.ok) return { ok: false, code: parsed.code, error: parsed.error };
+
+    const previous = await getState(true);
+    try {
+      await saveRollbackSnapshot(previous);
+    } catch (err) {
+      return {
+        ok: false,
+        error:
+          '导入已取消：无法保存「导入前快照」（' +
+          (err && err.message ? err.message : String(err)) +
+          '）。当前配置未做任何修改。',
+      };
+    }
+
+    const committed = await commitDraft(parsed.state);
+    return {
+      ok: true,
+      applied: committed.ok,
+      error: committed.error || null,
+      state: committed.state,
+      warnings: parsed.warnings,
+      counts: parsed.meta.counts,
+    };
+  });
+}
+
+/** 读取撤销快照的元信息（只读，不进队列）。 */
+async function handleGetBackupSnapshot() {
+  try {
+    const stored = await chrome.storage.local.get(BACKUP_STORAGE_KEY);
+    const snapshot = stored && stored[BACKUP_STORAGE_KEY];
+    if (!snapshot) return { ok: true, snapshot: null };
+    const parsed = await parseBackup(snapshot, { currentExtensionVersion: extensionVersion() });
+    if (!parsed.ok) return { ok: true, snapshot: null, problem: parsed.error };
+    return {
+      ok: true,
+      snapshot: {
+        createdAt: Number(snapshot.createdAt) > 0 ? Number(snapshot.createdAt) : 0,
+        extensionVersion:
+          typeof snapshot.extensionVersion === 'string' ? snapshot.extensionVersion : '',
+        stateVersion: Number(snapshot.stateVersion) > 0 ? Number(snapshot.stateVersion) : 0,
+        counts: parsed.meta.counts,
+        mode: parsed.state.mode,
+        defaultAccountName: parsed.meta.defaultAccountName,
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: '读取撤销快照失败：' + (err && err.message ? err.message : String(err)),
+    };
+  }
+}
+
+/**
+ * 用撤销快照恢复配置。快照是一次性的：恢复后清空，
+ * 避免「撤销导入」按钮在恢复后变成「重新导入」。
+ */
+async function handleRestoreBackupSnapshot() {
+  const version = extensionVersion();
+  return enqueue(async () => {
+    const stored = await chrome.storage.local.get(BACKUP_STORAGE_KEY);
+    const snapshot = stored && stored[BACKUP_STORAGE_KEY];
+    if (!snapshot) return { ok: false, error: '没有可撤销的导入快照' };
+
+    const parsed = await parseBackup(snapshot, { currentExtensionVersion: version });
+    if (!parsed.ok) return { ok: false, code: parsed.code, error: '快照无法读取：' + parsed.error };
+
+    const committed = await commitDraft(parsed.state);
+    try {
+      await chrome.storage.local.remove(BACKUP_STORAGE_KEY);
+    } catch (err) {
+      console.warn('[proxy-router] clear rollback snapshot failed', err);
+    }
+    return {
+      ok: true,
+      applied: committed.ok,
+      error: committed.error || null,
+      state: committed.state,
+      counts: parsed.meta.counts,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
 // 消息处理
 // ---------------------------------------------------------------------------
 
@@ -684,6 +837,22 @@ async function handleMessage(message) {
 
     case 'CHECK_UPDATE': {
       return checkForUpdates();
+    }
+
+    case 'EXPORT_BACKUP': {
+      return handleExportBackup(message);
+    }
+
+    case 'IMPORT_BACKUP': {
+      return handleImportBackup(message);
+    }
+
+    case 'GET_BACKUP_SNAPSHOT': {
+      return handleGetBackupSnapshot();
+    }
+
+    case 'RESTORE_BACKUP_SNAPSHOT': {
+      return handleRestoreBackupSnapshot();
     }
 
     default:

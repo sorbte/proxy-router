@@ -60,6 +60,13 @@
             <rect x="8" y="9" width="4" height="4" />
           </g>
         </symbol>
+        <symbol id="i-backup" viewBox="0 0 16 16">
+          <g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="miter">
+            <path d="M2.4 2.4h7.4l3.8 3.8v7.4H2.4z" />
+            <path d="M5.2 2.4v4.2h4.8V2.4" />
+            <path d="M5.2 9.4h5.6v4.2H5.2z" />
+          </g>
+        </symbol>
         <symbol id="i-alert" viewBox="0 0 16 16">
           <g fill="currentColor">
             <rect x="2" y="2" width="12" height="2" />
@@ -80,7 +87,7 @@
       <div class="titlebar">
         <svg class="titlebar__icon" aria-hidden="true"><use href="#i-logo" /></svg>
         <span class="titlebar__title">Proxy Router — 设置</span>
-        <span class="titlebar__meta" id="version">v1.1.2</span>
+        <span class="titlebar__meta" id="version">v1.2.0</span>
       </div>
 
       <div class="menubar" aria-label="应用菜单">
@@ -89,6 +96,9 @@
           <div class="menu" data-menu-panel="file" role="menu" hidden>
             <button type="button" class="menu__item" role="menuitem" data-action="refresh">刷新状态</button>
             <button type="button" class="menu__item" role="menuitem" data-action="show-pac">查看当前 PAC 脚本</button>
+            <div class="menu__sep" role="separator"></div>
+            <button type="button" class="menu__item" role="menuitem" data-action="export-backup">导出配置备份…</button>
+            <button type="button" class="menu__item" role="menuitem" data-action="import-backup">导入配置备份…</button>
             <div class="menu__sep" role="separator"></div>
             <button type="button" class="menu__item" role="menuitem" data-action="reset">恢复默认设置…</button>
           </div>
@@ -110,6 +120,7 @@
             <button type="button" class="menu__item" role="menuitem" data-goto-view="sites">站点绑定</button>
             <button type="button" class="menu__item" role="menuitem" data-goto-view="rules">自动模式清单</button>
             <button type="button" class="menu__item" role="menuitem" data-goto-view="general">全局与高级</button>
+            <button type="button" class="menu__item" role="menuitem" data-goto-view="backup">备份与恢复</button>
           </div>
         </div>
         <div class="menubar__menu">
@@ -144,10 +155,14 @@
               <svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg>
               全局与高级
             </a>
+            <a class="nav__item" href="#backup" data-view-link="backup">
+              <svg class="icon" aria-hidden="true"><use href="#i-backup" /></svg>
+              备份与恢复
+            </a>
           </nav>
           <p class="nav__note">
             站点绑定优先于全局模式；更具体的域名优先。<br />
-            凭据只保存在本机，不会上传。
+            凭据只保存在本机，不会上传；仅在导出备份时写入你选择的文件。
           </p>
         </aside>
 
@@ -449,13 +464,125 @@
               </div>
             </fieldset>
           </section>
+
+          <!-- 视图：备份与恢复 -->
+          <section class="options-view" data-view="backup" hidden>
+            <div class="page-head">
+              <h1 class="page-head__title">备份与恢复</h1>
+              <p class="page-head__sub">把全部配置打包成一个文件，在另一台电脑上原样恢复</p>
+              <span class="spacer"></span>
+              <button type="button" class="btn btn--sm" data-action="refresh">刷新</button>
+            </div>
+
+            <fieldset class="group">
+              <legend class="group__legend">
+                导出备份
+                <span class="group__legend-note">账户、站点绑定、清单、全局模式与高级选项</span>
+              </legend>
+              <div class="group__body">
+                <div class="status-grid">
+                  <div class="status-item">
+                    <span class="status-item__label">代理账户</span>
+                    <span class="status-item__value" id="backupAccountCount">0</span>
+                  </div>
+                  <div class="status-item">
+                    <span class="status-item__label">站点绑定</span>
+                    <span class="status-item__value" id="backupBindingCount">0</span>
+                  </div>
+                  <div class="status-item">
+                    <span class="status-item__label">清单规则</span>
+                    <span class="status-item__value" id="backupRuleCount">0</span>
+                  </div>
+                </div>
+                <label class="check">
+                  <input type="checkbox" id="backupIncludeCredentials" checked />
+                  <span class="check__box" aria-hidden="true"></span>
+                  <span>包含账户用户名与密码（迁移到新电脑需要勾选；文件内是明文，请妥善保管）</span>
+                </label>
+                <p class="hint" id="backupExportHint">—</p>
+                <div class="row row--between">
+                  <p class="hint">导出为 UTF-8 JSON 文件，可用于备份、迁移与排错。</p>
+                  <button type="button" class="btn btn--primary" id="exportBackupBtn">导出备份文件…</button>
+                </div>
+              </div>
+            </fieldset>
+
+            <fieldset class="group">
+              <legend class="group__legend">
+                导入备份
+                <span class="group__legend-note">校验通过后覆盖本机当前配置</span>
+              </legend>
+              <div class="group__body">
+                <div class="row">
+                  <input id="backupFileInput" type="file" accept=".json,application/json" hidden />
+                  <button type="button" class="btn" id="chooseBackupBtn">选择备份文件…</button>
+                  <span class="hint grow" id="backupFileName">尚未选择文件</span>
+                </div>
+                <div class="readout" id="backupPreview" hidden>
+                  <dl class="backup-facts">
+                    <dt>文件</dt>
+                    <dd id="backupFactFile">—</dd>
+                    <dt>来源版本</dt>
+                    <dd id="backupFactVersion">—</dd>
+                    <dt>数据版本</dt>
+                    <dd id="backupFactSchema">—</dd>
+                    <dt>导出时间</dt>
+                    <dd id="backupFactTime">—</dd>
+                    <dt>内容</dt>
+                    <dd id="backupFactContent">—</dd>
+                    <dt>导入后</dt>
+                    <dd id="backupFactResult">—</dd>
+                    <dt>完整性</dt>
+                    <dd id="backupFactChecksum">—</dd>
+                  </dl>
+                </div>
+                <div class="alert" id="backupWarnings" hidden role="status">
+                  <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+                  <div>
+                    <span class="alert__title">导入提醒</span>
+                    <ul class="backup-warnings" id="backupWarningList"></ul>
+                  </div>
+                </div>
+                <div class="form-feedback" id="backupFeedback" hidden>
+                  <div class="alert" id="backupError" hidden role="alert">
+                    <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
+                    <div>
+                      <span class="alert__title">无法导入这份文件</span>
+                      <span id="backupErrorText"></span>
+                    </div>
+                  </div>
+                </div>
+                <div class="row row--between">
+                  <div class="hint-stack">
+                    <p class="hint">导入前校验格式版本、数据版本与扩展版本，不匹配会拒绝并说明原因。</p>
+                    <p class="hint">通过后覆盖账户、站点绑定、清单与全局模式，并先保存可撤销快照。</p>
+                  </div>
+                  <button type="button" class="btn btn--primary" id="importBackupBtn" disabled>导入并覆盖</button>
+                </div>
+              </div>
+            </fieldset>
+
+            <fieldset class="group">
+              <legend class="group__legend">
+                导入前快照
+                <span class="group__legend-note">只保留最近一次导入前的配置</span>
+              </legend>
+              <div class="group__body">
+                <div class="readout" id="snapshotInfo">还没有导入记录。导入配置前会自动保存一份当前配置快照。</div>
+                <div class="row row--between">
+                  <p class="hint">撤销会用快照覆盖当前配置；快照只能用一次，撤销后自动清除。</p>
+                  <button type="button" class="btn" id="restoreSnapshotBtn" disabled>撤销导入</button>
+                </div>
+              </div>
+            </fieldset>
+          </section>
         </main>
       </div>
 
       <div class="statusbar">
         <span class="statusbar__cell">当前：<strong id="statusMode">自动</strong></span>
         <span class="statusbar__cell statusbar__cell--grow" id="statusSummary">—</span>
-        <span class="statusbar__cell">v<span id="versionFooter">1.1.2</span> · Manifest V3</span>
+        <span class="statusbar__cell">v<span id="versionFooter">1.2.0</span> · Manifest V3</span>
       </div>
     </div>
 
@@ -479,6 +606,7 @@
           <p class="dialog__text"><strong>全局模式</strong>：没有站点绑定的流量按「自动 / 直连 / 代理」处理；自动模式只让清单内域名走默认账户，其余直连。</p>
           <p class="dialog__text"><strong>站点绑定</strong>：优先于全局模式，绑定根域即覆盖全部子域，更具体的域名优先。</p>
           <p class="dialog__text"><strong>清单与检测</strong>：自动模式清单支持导入 / 导出 / 批量添加与逐条删除；popup 中可按当前页面实际链路检测出口 IP。</p>
+          <p class="dialog__text"><strong>备份与恢复</strong>：把全部账户、站点绑定、清单与全局模式导出成一个 JSON 文件，在另一台电脑导入即可还原。导入前会校验文件格式版本、数据版本与扩展版本；不匹配时拒绝导入并说明原因，通过校验则先保存一份可撤销快照再覆盖。</p>
           <div class="dialog__actions"><button type="button" class="btn btn--primary" data-dialog-close>关闭</button></div>
         </div>
       </div>
@@ -500,10 +628,10 @@
             </svg>
             <div>
               <div class="dialog__brand-name">Proxy Router</div>
-              <div class="dialog__brand-meta" id="aboutVersion">v1.1.2 · Manifest V3 · Chrome / Edge 120+</div>
+              <div class="dialog__brand-meta" id="aboutVersion">v1.2.0 · Manifest V3 · Chrome / Edge 120+</div>
             </div>
           </div>
-          <p class="dialog__text">智能代理切换扩展：全局三态、多代理账户、站点绑定分流与出口 IP 检测。</p>
+          <p class="dialog__text">智能代理切换扩展：全局三态、多代理账户、站点绑定分流、出口 IP 检测与配置备份迁移。</p>
           <p class="dialog__text">账户、站点绑定与清单只保存在本机 <span class="inline-code">chrome.storage.local</span>，不会上传到任何服务器。</p>
           <div class="dialog__actions"><button type="button" class="btn btn--primary" data-dialog-close>关闭</button></div>
         </div>

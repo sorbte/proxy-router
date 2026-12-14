@@ -8,6 +8,7 @@ authentication and exit-IP paths, permissions, and how to troubleshoot it.
 - [Message API](#message-api)
 - [Routing model](#routing-model)
 - [State model](#state-model)
+- [Backup and restore](#backup-and-restore)
 - [Applying the proxy configuration](#applying-the-proxy-configuration)
 - [PAC internals](#pac-internals)
 - [Proxy authentication](#proxy-authentication)
@@ -29,6 +30,7 @@ The extension has one writer and two read/write clients:
 | Routing | `extension/src/lib/route.js` | Pure function: resolves the effective route for a host and renders it as text |
 | Proxy authentication | `extension/src/lib/auth.js` | Pure function: picks the account for a proxy 407 challenge, including challenges without a `challenger` |
 | State | `extension/src/lib/state.js` | Defaults, normalization, migration, `chrome.storage.local` load/save |
+| Backup | `extension/src/lib/backup.js` | Backup envelope, export payload, import parsing, format/schema/version checks, checksum |
 | Serial queue | `extension/src/lib/serial.js` | Orders asynchronous work; keeps a cold-start reconcile behind a user action or vice versa |
 | Formatting | `extension/src/lib/format.js` | UI strings for modes, accounts and protocols |
 | Constants | `extension/src/lib/constants.js` | Modes, protocols, exit-IP probe endpoints |
@@ -80,11 +82,16 @@ shows it in its error banner or toast.
 | `RESET_STATE` | — | Restores the default state (Direct, no accounts, no bindings, no rules) |
 | `TEST_EXIT` | `{ host? }` | Runs an exit-IP check; with a host, through that page's route |
 | `CHECK_UPDATE` | — | Queries the latest GitHub Release and returns `{ current, latest, hasUpdate, releaseUrl, notes }`; the UI shows the notes and opens the Release page when a newer version exists |
+| `EXPORT_BACKUP` | `{ includeCredentials? }` | Builds a backup of the current configuration and returns `{ filename, text, counts, createdAt }`; the settings page writes the text to a file it downloads |
+| `IMPORT_BACKUP` | `{ text }` | Re-runs the compatibility checks, stores a rollback snapshot, then replaces the configuration; returns `{ state, applied, warnings, counts, error?, code? }`. `applied: false` means the state was imported but `chrome.proxy` could not be applied |
+| `GET_BACKUP_SNAPSHOT` | — | Returns the metadata of the one-slot rollback snapshot (`createdAt`, `extensionVersion`, `counts`, `mode`, `defaultAccountName`) or `null` |
+| `RESTORE_BACKUP_SNAPSHOT` | — | Applies the rollback snapshot and clears it; returns `{ state, applied, counts }` |
 
 `SET_MODE`, `SET_ACCOUNT`, `DELETE_ACCOUNT`, `SET_DEFAULT_ACCOUNT`, `SET_WHITELIST`,
-`SET_BINDING`, `SET_AUTO_OPTIONS` and `RESET_STATE` are serialized through the queue, and so
-is `TEST_EXIT` when it targets a site; a global probe (no host) runs directly. `GET_STATE`
-waits for the startup reconcile.
+`SET_BINDING`, `SET_AUTO_OPTIONS`, `RESET_STATE`, `IMPORT_BACKUP` and
+`RESTORE_BACKUP_SNAPSHOT` are serialized through the queue, and so is `TEST_EXIT` when it
+targets a site; a global probe (no host), `GET_STATE`, `EXPORT_BACKUP` and
+`GET_BACKUP_SNAPSHOT` run directly. `GET_STATE` waits for the startup reconcile.
 
 ## Routing model
 
@@ -187,6 +194,8 @@ Normalization on every read and write:
   without a username is discarded;
 - the default account id is kept only if it still exists, otherwise the first account is
   used, otherwise it is an empty string;
+- when no account survives normalization the mode collapses to `direct`, because Auto and
+  Proxy have no usable route without an account;
 - allowlist rules are normalized and de-duplicated;
 - bindings are normalized, de-duplicated per pattern (last one wins), filtered to valid
   actions and existing accounts (or `default`), then sorted by specificity;
@@ -197,6 +206,91 @@ Normalization on every read and write:
 Migration from the earliest internal schema (`proxy: { scheme, host, port }`, no accounts)
 is supported: a valid legacy proxy becomes one account named "默认账户", and the invalid
 form is dropped, leaving no accounts.
+
+A second key, `proxyRouterStateBackup`, holds the one-slot rollback snapshot used by the
+backup import (see [Backup and restore](#backup-and-restore)). It stores a complete backup
+envelope, not a bare state, so restoring it goes through the same validation path as an
+imported file.
+
+## Backup and restore
+
+The settings page moves a complete configuration between profiles or machines through one
+JSON file. Both directions are message types (`EXPORT_BACKUP`, `IMPORT_BACKUP`,
+`GET_BACKUP_SNAPSHOT`, `RESTORE_BACKUP_SNAPSHOT`); the service worker remains the only writer
+and applies an imported state through the same `commitDraft()` path as every other change.
+
+The file is UTF-8 JSON with a stable envelope:
+
+```json
+{
+  "app": "proxy-router",
+  "kind": "backup",
+  "format": "proxy-router-backup",
+  "formatVersion": 1,
+  "createdAt": 1765680000000,
+  "extensionVersion": "1.2.0",
+  "stateVersion": 2,
+  "includesCredentials": true,
+  "counts": { "accounts": 2, "authAccounts": 1, "bindings": 2, "rules": 2 },
+  "checksum": { "algorithm": "sha256", "value": "…" },
+  "payload": {
+    "version": 2,
+    "mode": "auto",
+    "accounts": [
+      {
+        "id": "account-1",
+        "name": "Office proxy",
+        "scheme": "http",
+        "host": "proxy.example.com",
+        "port": 3128,
+        "username": "user",
+        "password": "secret"
+      }
+    ],
+    "defaultAccountId": "account-1",
+    "whitelist": ["example.com"],
+    "bindings": [{ "pattern": "example.com", "action": "proxy", "accountId": "default" }],
+    "auto": { "bypassLocal": true }
+  }
+}
+```
+
+`payload` contains exactly the configuration fields of the stored state; the runtime fields
+`updatedAt` and `lastError` are never exported and are re-created on import. `checksum` is the
+SHA-256 of a canonical JSON serialization of `payload` (object keys sorted, arrays kept in
+order), so the same configuration produces the same digest on any machine. Exporting without
+credentials drops `username` and `password` from every account and sets
+`includesCredentials: false`.
+
+Compatibility checks run before anything is written:
+
+| Check | Rule | Result |
+| --- | --- | --- |
+| Format | `format === "proxy-router-backup"` | otherwise `not-backup` |
+| Format version | integer, at least 1 and not above `BACKUP_FORMAT_VERSION` (1) | newer → `format-too-new`: upgrade the extension first |
+| Payload | object carrying `version` | missing or not an object → `missing-payload` / `schema-invalid` |
+| Data version | integer, `1 … STATE_VERSION` (2) | newer → `schema-too-new`: upgrade first; older is migrated by `sanitizeState()` |
+| Extension version | compared with the running `manifest.json` version | informational only: a newer producer warns because normalization drops unknown fields |
+| Checksum | SHA-256 of the canonical payload | a mismatch or a missing checksum warns; the data is still imported after normalization |
+| Size | the raw text must stay under 8 MB | `too-large` |
+
+The settings page parses the selected file to show a preview — source version, data version,
+export time, counts, the mode and default account it would restore, the checksum state — plus
+one warning per anomaly: unrecognized mode, dropped accounts, invalid or merged bindings and
+rules, a credential-free backup, an empty backup, older/newer versions. The worker parses the
+file again when the import is confirmed; the preview is not trusted as a gate.
+
+Import replaces the entire configuration: global mode, accounts, default account, site
+bindings, allowlist and the advanced options. Before writing, the worker stores the current
+configuration as a backup envelope under `proxyRouterStateBackup` in `chrome.storage.local`.
+If that snapshot cannot be written the import is aborted, so an undo path always exists.
+`RESTORE_BACKUP_SNAPSHOT` applies the snapshot once and then removes it; only the most recent
+snapshot is kept.
+
+Export and import perform no network requests. A backup exported with credentials contains
+the proxy passwords in plain text: the file is written only where the user saves it, the
+credentials checkbox can be cleared, and the settings page states that the file is plain
+text.
 
 ## Applying the proxy configuration
 
@@ -346,10 +440,11 @@ Popup (toolbar icon):
   site card on non-HTTP(S) pages;
 - a custom minimal scrollbar that appears on hover/scroll.
 
-Options page: one page, four views, hash-routed (`#accounts`, `#sites`, `#rules`,
-`#general`) and reachable from the vintage menu bar (File / Edit / View / Help) as well. The
-Help menu contains 使用说明 (F1), 检查更新 (GitHub release check with release notes and a
-link to the Release page) and 关于 (version and permissions summary).
+Options page: one page, five views, hash-routed (`#accounts`, `#sites`, `#rules`,
+`#general`, `#backup`) and reachable from the vintage menu bar (File / Edit / View / Help) as
+well. The File menu also carries the backup export and import entries. The Help menu contains
+使用说明 (F1), 检查更新 (GitHub release check with release notes and a link to the Release
+page) and 关于 (version and permissions summary).
 
 - **Accounts** — list with the default radio, scheme chip, host:port and auth hint; inline
   editor with validation; empty state. The default account is always one of the configured
@@ -361,6 +456,10 @@ link to the Release page) and 关于 (version and permissions summary).
   confirmation, empty state, export disabled when empty.
 - **Global & advanced** — mode cards (Auto/Proxy disabled while no account exists), local
   bypass switch, PAC preview, restore-defaults confirmation.
+- **Backup & restore** — export card with the account/binding/rule counts and a
+  "include credentials" checkbox; import card with file picker, compatibility preview,
+  warnings, and an overwrite confirmation; a snapshot card showing the state saved before
+  the last import with a one-shot 撤销导入 action.
 
 Version strings in the title bar, status bar and About dialog are filled from
 `chrome.runtime.getManifest()`, so they follow `manifest.json` automatically.
@@ -439,9 +538,11 @@ scripts (or by extracting it over the loaded folder) and a Reload; stored data i
   original route until closed.
 - The exit-IP check needs the public probe services; restricted networks make it fail even
   when the proxy works.
-- Proxy credentials are stored in plain text in `chrome.storage.local`; they are sent only
-  to the configured proxy that issues an authentication challenge, never exported, synced
-  or uploaded, but they are readable by anyone with access to the profile.
+- Proxy credentials are stored in plain text in `chrome.storage.local` and are readable by
+  anyone with access to the profile. They are sent only to the configured proxy that issues an
+  authentication challenge, and they leave the extension only in a backup file the user
+  exports with credentials enabled. Such a file is plain text and should be handled like a
+  password.
 - The registrable-domain heuristic used by popup quick-binding relies on a built-in list of
   common public suffixes, not the full Public Suffix List. An unlisted multi-label suffix
   can make a quick-binding broader than intended; bind the exact host in the settings page

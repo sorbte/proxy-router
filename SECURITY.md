@@ -4,7 +4,7 @@
 
 | Version | Supported |
 | --- | --- |
-| 1.0.x | Yes |
+| 1.2.x | Yes |
 
 ## Reporting a vulnerability
 
@@ -28,6 +28,10 @@ the browser and version, reproduction steps, and the expected impact.
   trade-off is documented. A report is in scope if the credentials can be read outside the
   extension's own origin, if they are synced off the device, or if they are sent to a
   server other than the configured proxy.
+- Configuration backups are user-initiated. A backup file is created only when the user
+  exports one, and it contains credentials only when the credentials option is enabled. A
+  report is in scope if a backup can be created or transmitted without the user asking, or if
+  it contains anything beyond the configuration shown in the export preview.
 - The exit IP check contacts public IP-echo services and only receives the requesting IP.
   A report is in scope if it sends anything beyond that, or runs without the user asking.
 - The test proxy server under `server/` is a real proxy. The installer refuses to run

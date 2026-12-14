@@ -139,6 +139,49 @@
   color: var(--color-muted);
 }
 
+/* 备份与恢复：导入预览信息表 + 提醒清单 */
+.backup-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 14px;
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.55;
+}
+
+.backup-facts dt {
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+.backup-facts dd {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.backup-warnings {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+
+.backup-warnings li + li {
+  margin-top: 2px;
+}
+
+.hint-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+#backupFileName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* 视口较窄时让侧栏与内容并排仍可用 */
 @media (max-width: 980px) {
   body.desktop-options {

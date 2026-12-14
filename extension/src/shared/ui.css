@@ -1048,6 +1048,13 @@ textarea.input {
   box-shadow: var(--bevel-in-thin);
 }
 
+/* 主按钮禁用态：退回灰色面，避免看起来仍然可以点击 */
+.btn--primary:disabled {
+  background: var(--color-window);
+  color: var(--color-muted);
+  opacity: 1;
+}
+
 /* ---- 像素图标 ------------------------------------------------------------ */
 .icon {
   width: 16px;

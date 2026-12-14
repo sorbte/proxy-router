@@ -4,6 +4,7 @@
  * 所有写操作都通过消息交给 service worker，保证状态只有一个权威来源。
  */
 import { PROTOCOLS } from '../lib/constants.js';
+import { BACKUP_MAX_BYTES, parseBackup } from '../lib/backup.js';
 import { normalizeRule, normalizeWhitelist, validateProxy } from '../lib/pac.js';
 import {
   describeAccount,
@@ -13,8 +14,8 @@ import {
   modeById,
   schemeLabel,
 } from '../lib/format.js';
-import { defaultAccountOf, findAccount, STORAGE_KEY } from '../lib/state.js';
-import { RELEASES_PAGE } from '../lib/update.js';
+import { defaultAccountOf, findAccount, STORAGE_KEY, STATE_VERSION } from '../lib/state.js';
+import { RELEASES_PAGE, compareVersions } from '../lib/update.js';
 import { attachOverlayScrollbar } from '../shared/scrollbar.js';
 
 const $ = (id) => document.getElementById(id);
@@ -67,6 +68,32 @@ const els = {
   rulesError: $('rulesError'),
   rulesErrorText: $('rulesErrorText'),
 
+  backupAccountCount: $('backupAccountCount'),
+  backupBindingCount: $('backupBindingCount'),
+  backupRuleCount: $('backupRuleCount'),
+  backupIncludeCredentials: $('backupIncludeCredentials'),
+  backupExportHint: $('backupExportHint'),
+  exportBackupBtn: $('exportBackupBtn'),
+  backupFileInput: $('backupFileInput'),
+  chooseBackupBtn: $('chooseBackupBtn'),
+  backupFileName: $('backupFileName'),
+  backupPreview: $('backupPreview'),
+  backupFactFile: $('backupFactFile'),
+  backupFactVersion: $('backupFactVersion'),
+  backupFactSchema: $('backupFactSchema'),
+  backupFactTime: $('backupFactTime'),
+  backupFactContent: $('backupFactContent'),
+  backupFactResult: $('backupFactResult'),
+  backupFactChecksum: $('backupFactChecksum'),
+  backupWarnings: $('backupWarnings'),
+  backupWarningList: $('backupWarningList'),
+  backupFeedback: $('backupFeedback'),
+  backupError: $('backupError'),
+  backupErrorText: $('backupErrorText'),
+  importBackupBtn: $('importBackupBtn'),
+  snapshotInfo: $('snapshotInfo'),
+  restoreSnapshotBtn: $('restoreSnapshotBtn'),
+
   currentMode: $('currentMode'),
   currentStatus: $('currentStatus'),
   currentProxy: $('currentProxy'),
@@ -87,6 +114,8 @@ const els = {
 let state = null;
 let diagnostics = {};
 let editingAccountId = null;
+/** 已选择并预检通过的备份：{ fileName, text, meta, warnings } */
+let pendingBackup = null;
 let toastTimer = null;
 const overlayScrollbars = [];
 
@@ -118,7 +147,7 @@ function updateOverlayScrollbars() {
   overlayScrollbars.forEach((bar) => bar.update());
 }
 
-const VIEWS = ['accounts', 'sites', 'rules', 'general'];
+const VIEWS = ['accounts', 'sites', 'rules', 'general', 'backup'];
 
 /* ---------------- 基础 ---------------- */
 
@@ -188,6 +217,7 @@ function showView(name) {
   });
   if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
   if (name === 'rules') renderRules();
+  if (name === 'backup') refreshSnapshot();
   updateOverlayScrollbars();
 }
 
@@ -704,6 +734,293 @@ function deleteRule(rule) {
   });
 }
 
+/* ---------------- 备份与恢复 ---------------- */
+
+/** 当前扩展版本（来自 manifest，与背景 / 备份信封里的一致）。 */
+function currentVersion() {
+  try {
+    return String(chrome.runtime.getManifest().version || '');
+  } catch {
+    return '';
+  }
+}
+
+function formatDateTime(ms) {
+  const value = Number(ms);
+  if (!Number.isFinite(value) || value <= 0) return '未知';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '未知';
+  const pad = (item) => String(item).padStart(2, '0');
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+    `${pad(date.getHours())}:${pad(date.getMinutes())}`
+  );
+}
+
+function formatFileSize(bytes) {
+  const size = Number(bytes) || 0;
+  if (size >= 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  if (size >= 1024) return `${Math.round(size / 1024)} KB`;
+  return `${size} 字节`;
+}
+
+/** 备份来源版本与当前版本的关系（仅用于展示，真正的拦截在 backup.js / 后台）。 */
+function describeSourceVersion(version, current) {
+  if (!version) return current ? `未记录（当前 v${current}）` : '未记录';
+  if (!current) return `v${version}`;
+  const compared = compareVersions(version, current);
+  if (compared === 0) return `v${version} · 与当前一致`;
+  if (compared > 0) return `v${version} · 高于当前 v${current}（新增设置会被忽略）`;
+  return `v${version} · 低于当前 v${current}（自动迁移）`;
+}
+
+function describeDataVersion(version, current) {
+  if (!version) return '未记录';
+  if (!current || version === current) return `v${version} · 与当前一致`;
+  if (version > current) return `v${version} · 高于当前 v${current}`;
+  return `v${version} · 低于当前 v${current}（自动迁移）`;
+}
+
+function describeChecksum(meta) {
+  if (meta.checksumOk === true) return '通过（SHA-256）';
+  if (meta.checksumOk === false) return '不一致（文件可能被修改或损坏）';
+  return '未记录（无法校验完整性）';
+}
+
+function renderBackup() {
+  if (!state) return;
+  const accounts = state.accounts || [];
+  if (els.backupAccountCount) els.backupAccountCount.textContent = String(accounts.length);
+  if (els.backupBindingCount) els.backupBindingCount.textContent = String((state.bindings || []).length);
+  if (els.backupRuleCount) els.backupRuleCount.textContent = String((state.whitelist || []).length);
+  updateBackupExportHint();
+}
+
+function updateBackupExportHint() {
+  if (!els.backupExportHint || !state) return;
+  const accounts = state.accounts || [];
+  const authCount = accounts.filter((account) => account.username).length;
+  const include = els.backupIncludeCredentials ? els.backupIncludeCredentials.checked : true;
+  const head =
+    `将导出「${modeById(state.mode).label}」模式、账户 ${accounts.length} 个（含凭据 ${authCount} 个）、` +
+    `站点绑定 ${(state.bindings || []).length} 条、清单 ${(state.whitelist || []).length} 条。`;
+  els.backupExportHint.textContent =
+    head + (include ? '用户名与密码会以明文写入文件。' : '不包含用户名与密码；需要认证的代理在导入后要重新填写凭据。');
+}
+
+async function exportBackup() {
+  const includeCredentials = els.backupIncludeCredentials
+    ? els.backupIncludeCredentials.checked
+    : true;
+  try {
+    const res = await send({ type: 'EXPORT_BACKUP', includeCredentials });
+    if (!res || !res.ok) {
+      toast((res && res.error) || '导出备份失败', true);
+      return;
+    }
+    const blob = new Blob([res.text], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = res.filename || 'proxy-router-backup.json';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(`已导出备份 ${res.filename}`);
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+function resetBackupSelection() {
+  pendingBackup = null;
+  if (els.backupPreview) els.backupPreview.hidden = true;
+  if (els.backupWarnings) els.backupWarnings.hidden = true;
+  if (els.backupWarningList) els.backupWarningList.textContent = '';
+  if (els.backupFeedback) els.backupFeedback.hidden = true;
+  showError(els.backupError, els.backupErrorText, '');
+  if (els.importBackupBtn) els.importBackupBtn.disabled = true;
+}
+
+function showBackupError(message) {
+  resetBackupSelection();
+  if (els.backupFeedback) els.backupFeedback.hidden = false;
+  showError(els.backupError, els.backupErrorText, message);
+}
+
+function renderBackupWarnings(warnings) {
+  if (!els.backupWarnings || !els.backupWarningList) return;
+  els.backupWarningList.textContent = '';
+  for (const warning of warnings || []) {
+    const item = document.createElement('li');
+    item.textContent = warning.message;
+    els.backupWarningList.append(item);
+  }
+  els.backupWarnings.hidden = !(warnings && warnings.length);
+}
+
+function renderBackupPreview(pending) {
+  if (!els.backupPreview) return;
+  const { fileName, meta } = pending;
+  const counts = meta.counts;
+  const current = currentVersion();
+  if (els.backupFactFile) els.backupFactFile.textContent = fileName;
+  if (els.backupFactVersion) {
+    els.backupFactVersion.textContent = describeSourceVersion(meta.extensionVersion, current);
+  }
+  if (els.backupFactSchema) {
+    els.backupFactSchema.textContent = describeDataVersion(meta.stateVersion, STATE_VERSION);
+  }
+  if (els.backupFactTime) els.backupFactTime.textContent = formatDateTime(meta.createdAt);
+  if (els.backupFactContent) {
+    els.backupFactContent.textContent =
+      `账户 ${counts.accounts}（含凭据 ${counts.authAccounts}） · ` +
+      `站点绑定 ${counts.bindings} · 清单 ${counts.rules}`;
+  }
+  if (els.backupFactResult) {
+    els.backupFactResult.textContent =
+      `${modeById(meta.mode).label}模式 · 默认账户 ${meta.defaultAccountName || '未设置'}`;
+  }
+  if (els.backupFactChecksum) els.backupFactChecksum.textContent = describeChecksum(meta);
+  els.backupPreview.hidden = false;
+  renderBackupWarnings(pending.warnings);
+  if (els.importBackupBtn) els.importBackupBtn.disabled = false;
+}
+
+function chooseBackupFile() {
+  if (els.backupFileInput) els.backupFileInput.click();
+}
+
+async function loadBackupFile(file) {
+  if (!file) return;
+  if (els.backupFileName) els.backupFileName.textContent = file.name;
+  resetBackupSelection();
+  if (file.size > BACKUP_MAX_BYTES) {
+    showBackupError(
+      `文件「${file.name}」有 ${formatFileSize(file.size)}，超过备份文件上限（8 MB），可能不是配置备份。`,
+    );
+    return;
+  }
+
+  let text = '';
+  try {
+    text = await file.text();
+  } catch (err) {
+    showBackupError(`读取文件失败：${err && err.message ? err.message : String(err)}`);
+    return;
+  }
+
+  // 预检只用于展示：真正的版本校验在后台导入时再执行一次，避免 UI 校验被绕过。
+  const parsed = await parseBackup(text, { currentExtensionVersion: currentVersion() });
+  if (!parsed.ok) {
+    showBackupError(parsed.error);
+    return;
+  }
+  pendingBackup = { fileName: file.name, text, meta: parsed.meta, warnings: parsed.warnings };
+  renderBackupPreview(pendingBackup);
+}
+
+function importBackup() {
+  if (!pendingBackup) {
+    showBackupError('请先选择要导入的备份文件。');
+    return;
+  }
+  const { fileName, text, meta } = pendingBackup;
+  const counts = meta.counts;
+  confirmAction({
+    title: '导入配置备份',
+    message:
+      `将用「${fileName}」覆盖本机当前配置：${modeById(meta.mode).label}模式、` +
+      `账户 ${counts.accounts} 个（含凭据 ${counts.authAccounts} 个）、站点绑定 ${counts.bindings} 条、` +
+      `清单 ${counts.rules} 条。覆盖前的配置会保存为快照，导入后可一键撤销。`,
+    confirmLabel: '覆盖导入',
+    onConfirm: async () => {
+      try {
+        const res = await send({ type: 'IMPORT_BACKUP', text });
+        if (!res || !res.ok) {
+          const message = (res && res.error) || '导入失败';
+          showBackupError(message);
+          toast(message, true);
+          return;
+        }
+        if (res.state) state = res.state;
+        editingAccountId = null;
+        resetAccountForm();
+        resetBackupSelection();
+        if (els.backupFileName) els.backupFileName.textContent = '尚未选择文件';
+        await refresh();
+        await refreshSnapshot();
+        if (res.applied === false) {
+          toast(`配置已导入，但代理设置未生效：${res.error || '未知原因'}`, true);
+          return;
+        }
+        const applied = res.counts || counts;
+        toast(
+          `已导入配置：账户 ${applied.accounts} · 绑定 ${applied.bindings} · 清单 ${applied.rules}`,
+        );
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+  });
+}
+
+async function refreshSnapshot() {
+  try {
+    const res = await send({ type: 'GET_BACKUP_SNAPSHOT' });
+    if (!res || !res.ok) return;
+    const snapshot = res.snapshot;
+    if (!snapshot) {
+      if (els.snapshotInfo) {
+        els.snapshotInfo.textContent = res.problem
+          ? `上一次导入前的快照无法读取：${res.problem}`
+          : '还没有导入记录。导入配置前会自动保存一份当前配置快照。';
+      }
+      if (els.restoreSnapshotBtn) els.restoreSnapshotBtn.disabled = true;
+      return;
+    }
+    const counts = snapshot.counts || { accounts: 0, authAccounts: 0, bindings: 0, rules: 0 };
+    if (els.snapshotInfo) {
+      els.snapshotInfo.textContent =
+        `${formatDateTime(snapshot.createdAt)} · ${modeById(snapshot.mode).label}模式 · ` +
+        `账户 ${counts.accounts}（含凭据 ${counts.authAccounts}） · 站点绑定 ${counts.bindings} · 清单 ${counts.rules}`;
+    }
+    if (els.restoreSnapshotBtn) els.restoreSnapshotBtn.disabled = false;
+  } catch {
+    /* 快照只是辅助信息，读取失败不打断其它操作 */
+  }
+}
+
+function restoreSnapshot() {
+  confirmAction({
+    title: '撤销导入',
+    message: '将用「上一次导入前」的快照覆盖当前配置。快照只能使用一次，撤销后会清除。',
+    confirmLabel: '撤销导入',
+    onConfirm: async () => {
+      try {
+        const res = await send({ type: 'RESTORE_BACKUP_SNAPSHOT' });
+        if (!res || !res.ok) {
+          toast((res && res.error) || '撤销导入失败', true);
+          return;
+        }
+        if (res.state) state = res.state;
+        editingAccountId = null;
+        resetAccountForm();
+        await refresh();
+        await refreshSnapshot();
+        const ok = res.applied !== false;
+        toast(
+          ok ? '已撤销导入，恢复为导入前的配置' : `已恢复配置，但代理设置未生效：${res.error || '未知原因'}`,
+          !ok,
+        );
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+  });
+}
+
 /* ---------------- 全局与高级 ---------------- */
 
 function renderPac() {
@@ -724,6 +1041,7 @@ function render() {
   renderBindingAccountSelect();
   renderBindings();
   renderRules();
+  renderBackup();
   if (els.bypassLocal) els.bypassLocal.checked = state.auto.bypassLocal !== false;
   renderPac();
   if (els.bindingAccount) els.bindingAccount.disabled = els.bindingAction.value !== 'proxy';
@@ -1035,6 +1353,12 @@ const actions = {
     els.ruleFileInput.click();
   },
   'export-rules': exportRules,
+  'export-backup': exportBackup,
+  'import-backup': () => {
+    showView('backup');
+    chooseBackupFile();
+  },
+  'restore-snapshot': restoreSnapshot,
   help: () => openDialog('help'),
   about: () => openDialog('about'),
 };
@@ -1081,6 +1405,21 @@ function bindEvents() {
     const file = els.ruleFileInput.files && els.ruleFileInput.files[0];
     importRulesFile(file);
   });
+
+  if (els.exportBackupBtn) els.exportBackupBtn.addEventListener('click', exportBackup);
+  if (els.chooseBackupBtn) els.chooseBackupBtn.addEventListener('click', chooseBackupFile);
+  if (els.importBackupBtn) els.importBackupBtn.addEventListener('click', importBackup);
+  if (els.restoreSnapshotBtn) els.restoreSnapshotBtn.addEventListener('click', restoreSnapshot);
+  if (els.backupIncludeCredentials) {
+    els.backupIncludeCredentials.addEventListener('change', updateBackupExportHint);
+  }
+  if (els.backupFileInput) {
+    els.backupFileInput.addEventListener('change', async () => {
+      const file = els.backupFileInput.files && els.backupFileInput.files[0];
+      els.backupFileInput.value = '';
+      await loadBackupFile(file);
+    });
+  }
 
   els.bypassLocal.addEventListener('change', saveAutoOptions);
   els.resetBtn.addEventListener('click', resetAll);
@@ -1133,3 +1472,4 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 refresh();
+refreshSnapshot();

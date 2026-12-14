@@ -139,6 +139,10 @@ export function sanitizeState(raw) {
         ? state.accounts[0].id
         : '';
 
+  // 没有任何账户时「自动 / 代理」都没有可用链路：统一收敛为直连，
+  // 避免状态里留下一个“模式显示自动、实际全部直连”的组合（导入空备份时可能出现）。
+  if (!state.accounts.length) state.mode = 'direct';
+
   state.whitelist = normalizeWhitelist(Array.isArray(src.whitelist) ? src.whitelist : []);
   state.bindings = normalizeBindings(src.bindings, state.accounts);
 
