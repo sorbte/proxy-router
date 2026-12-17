@@ -1,0 +1,8 @@
+{
+  "extensionName": {
+    "message": "Proxy Router · 智能代理切换"
+  },
+  "extensionDescription": {
+    "message": "多账户智能代理路由：自动 / 直连 / 代理模式、双清单分流、站点绑定、出口 IP 检测；HTTP / HTTPS Basic 认证，SOCKS5 仅无认证；中英双语界面。"
+  }
+}

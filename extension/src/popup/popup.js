@@ -14,7 +14,10 @@ import {
 import { describeRoute, effectiveModeId, resolveRoute } from '../lib/route.js';
 import { bindingPatternForHost, matchBinding } from '../lib/pac.js';
 import { defaultAccountOf, findAccount, ownBinding, STORAGE_KEY } from '../lib/state.js';
+import { getRuntimeLocale, initI18n, localizeText, t } from '../shared/i18n.js';
 import { attachOverlayScrollbar } from '../shared/scrollbar.js';
+
+initI18n();
 
 const $ = (id) => document.getElementById(id);
 
@@ -69,7 +72,7 @@ function send(message) {
         return;
       }
       if (!response) {
-        reject(new Error('扩展后台没有响应'));
+        reject(new Error(t('扩展后台没有响应')));
         return;
       }
       resolve(response);
@@ -96,14 +99,17 @@ async function waitUntilIdle(timeout = 6000) {
 }
 
 function showError(message) {
+  message = localizeText(message);
   if (els.errorText) els.errorText.textContent = message || '';
   els.errorBanner.hidden = !message;
 }
 
 function formatTime(ts) {
-  if (!ts) return '尚未应用';
+  if (!ts) return t('尚未应用');
   try {
-    return new Date(ts).toLocaleTimeString('zh-CN', { hour12: false });
+    return new Date(ts).toLocaleTimeString(getRuntimeLocale() === 'en' ? 'en-US' : 'zh-CN', {
+      hour12: false,
+    });
   } catch {
     return '—';
   }
@@ -155,15 +161,18 @@ function renderGlobal() {
 
   const defaultAccount = defaultAccountOf(currentState);
   if (supported) {
-    els.modeTitle.textContent = '当前页面路由';
+    els.modeTitle.textContent = t('当前页面路由');
     els.modeDesc.textContent = describeRoute(route) || '—';
-    els.defaultAccountInfo.textContent = `全局模式：${modeInfo.label} · 默认账户：${
-      defaultAccount ? defaultAccount.name : '—'
-    }`;
+    els.defaultAccountInfo.textContent = t('全局模式：{mode} · 默认账户：{account}', {
+      mode: modeInfo.label,
+      account: defaultAccount ? defaultAccount.name : '—',
+    });
   } else {
-    els.modeTitle.textContent = `${modeInfo.label}模式`;
+    els.modeTitle.textContent = t('{mode}模式', { mode: modeInfo.label });
     els.modeDesc.textContent = describeMode(currentState);
-    els.defaultAccountInfo.textContent = `默认账户：${defaultAccount ? defaultAccount.name : '—'}`;
+    els.defaultAccountInfo.textContent = t('默认账户：{account}', {
+      account: defaultAccount ? defaultAccount.name : '—',
+    });
   }
 
   const level = diagnostics.levelOfControl || 'unknown';
@@ -174,9 +183,9 @@ function renderGlobal() {
   if (mode === 'auto') {
     const auto = currentState.auto || {};
     chips.push(describeAutoCounts(auto));
-    chips.push(`未匹配${describeUnmatched(auto.unmatched)}`);
+    chips.push(t('未匹配{unmatched}', { unmatched: describeUnmatched(auto.unmatched) }));
   }
-  if (bindings.length) chips.push(`${bindings.length} 条站点绑定`);
+  if (bindings.length) chips.push(t('{count} 条站点绑定', { count: bindings.length }));
   if (chips.length) {
     els.ruleChip.hidden = false;
     els.ruleChip.textContent = chips.join(' · ');
@@ -186,15 +195,17 @@ function renderGlobal() {
 
   let error = '';
   if (currentState.lastError && currentState.lastError.message) {
-    error = currentState.lastError.message;
+    error = localizeText(currentState.lastError.message);
   } else if (!applied && level !== 'unknown') {
-    error = `代理设置未被本扩展接管（${levelOfControlText(level)}），可能被其他代理扩展或系统策略覆盖。`;
+    error = t('代理设置未被本扩展接管（{level}），可能被其他代理扩展或系统策略覆盖。', {
+      level: levelOfControlText(level),
+    });
   }
   showError(error);
 
   els.updatedAt.textContent = currentState.updatedAt
-    ? `更新于 ${formatTime(currentState.updatedAt)}`
-    : '尚未应用';
+    ? t('更新于 {time}', { time: formatTime(currentState.updatedAt) })
+    : t('尚未应用');
 
   if (lastTestText) {
     els.testResult.hidden = false;
@@ -204,14 +215,21 @@ function renderGlobal() {
 
 function accountOptionsHtml() {
   const accounts = currentState.accounts || [];
-  const options = ['<option value="default">走默认</option>'];
+  const options = [`<option value="default">${t('走默认')}</option>`];
   for (const account of accounts) {
     const authSuffix =
-      account.scheme === 'socks5' ? '·无认证' : account.username ? '·认证' : '';
+      account.scheme === 'socks5'
+        ? t('·无认证')
+        : account.username
+          ? t('·认证')
+          : '';
     options.push(
-      `<option value="${escapeHtml(account.id)}">${escapeHtml(account.name)}（${escapeHtml(
-        `${schemeLabel(account.scheme)}${authSuffix}`,
-      )}）</option>`,
+      `<option value="${escapeHtml(account.id)}">${escapeHtml(
+        t('{name}（{detail}）', {
+          name: account.name,
+          detail: `${schemeLabel(account.scheme)}${authSuffix}`,
+        }),
+      )}</option>`,
     );
   }
   return options.join('');
@@ -232,9 +250,9 @@ function renderSite() {
   if (supported) {
     els.siteHost.textContent = host;
   } else if (activeSite && activeSite.url) {
-    els.siteHost.textContent = '当前页面不支持站点绑定';
+    els.siteHost.textContent = t('当前页面不支持站点绑定');
   } else {
-    els.siteHost.textContent = '无法读取当前标签页';
+    els.siteHost.textContent = t('无法读取当前标签页');
   }
 
   const own = supported ? ownBinding(boundPattern, currentState.bindings) : null;
@@ -262,10 +280,10 @@ function renderSite() {
 
   if (own) {
     els.siteChip.hidden = false;
-    els.siteChip.textContent = `已绑定 ${boundPattern}`;
+    els.siteChip.textContent = t('已绑定 {pattern}', { pattern: boundPattern });
   } else if (effective) {
     els.siteChip.hidden = false;
-    els.siteChip.textContent = `继承 ${effective.pattern}`;
+    els.siteChip.textContent = t('继承 {pattern}', { pattern: effective.pattern });
   } else {
     els.siteChip.hidden = true;
   }
@@ -273,7 +291,7 @@ function renderSite() {
   if (!hintFlashTimer) {
     let hint;
     if (!supported) {
-      hint = '只有 http / https 站点支持绑定，当前页面不可用；全局模式仍可切换。';
+      hint = t('只有 http / https 站点支持绑定，当前页面不可用；全局模式仍可切换。');
     } else if (own) {
       const account =
         own.action === 'proxy'
@@ -281,20 +299,29 @@ function renderSite() {
             ? defaultAccount
             : findAccount(currentState, own.accountId) || defaultAccount
           : null;
-      hint = `已绑定域名 ${boundPattern}（含全部子域名）→ ${
-        own.action === 'direct' ? '直连' : `代理 · ${account ? account.name : '默认账户'}`
-      }；优先级高于全局模式`;
+      hint = t('已绑定域名 {pattern}（含全部子域名）→ {action}；优先级高于全局模式', {
+        pattern: boundPattern,
+        action:
+          own.action === 'direct'
+            ? t('直连')
+            : t('代理 · {account}', { account: account ? account.name : t('默认账户') }),
+      });
     } else if (effective) {
-      hint = `当前域名继承自 ${effective.pattern} 的绑定；修改会为 ${boundPattern}（含子域）单独覆盖`;
+      hint = t('当前域名继承自 {effective} 的绑定；修改会为 {pattern}（含子域）单独覆盖', {
+        effective: effective.pattern,
+        pattern: boundPattern,
+      });
     } else {
-      hint = `选择后会绑定 ${boundPattern}（含其全部子域名），站点绑定优先级高于全局模式`;
+      hint = t('选择后会绑定 {pattern}（含其全部子域名），站点绑定优先级高于全局模式', {
+        pattern: boundPattern,
+      });
     }
     els.siteHint.textContent = hint;
   }
 
   const effectiveText = supported ? effectiveRouteText(host) : '';
   els.siteEffective.hidden = !effectiveText;
-  els.siteEffective.textContent = effectiveText ? `当前实际：${effectiveText}` : '';
+  els.siteEffective.textContent = effectiveText ? t('当前实际：{route}', { route: effectiveText }) : '';
 }
 
 function render() {
@@ -302,9 +329,9 @@ function render() {
   const accounts = currentState.accounts || [];
   if (!accounts.length) {
     setView('no-account');
-    els.badge.textContent = '未配置';
+    els.badge.textContent = t('未配置');
     els.badge.dataset.mode = 'none';
-    els.updatedAt.textContent = '未配置代理账户';
+    els.updatedAt.textContent = t('未配置代理账户');
     overlayScrollbar?.update();
     return;
   }
@@ -320,7 +347,7 @@ async function refresh() {
   try {
     const [stateRes, site] = await Promise.all([send({ type: 'GET_STATE' }), getActiveSite()]);
     if (!stateRes.ok) {
-      showError(stateRes.error || '读取状态失败');
+      showError(localizeText(stateRes.error) || t('读取状态失败'));
       return;
     }
     currentState = stateRes.state;
@@ -328,7 +355,7 @@ async function refresh() {
     activeSite = site;
     render();
   } catch (err) {
-    showError(err.message);
+    showError(localizeText(err.message));
   }
 }
 
@@ -342,10 +369,10 @@ async function setMode(mode) {
     const res = await send({ type: 'SET_MODE', mode });
     currentState = res.state;
     render();
-    if (!res.ok) showError(res.error || '应用代理设置失败');
+    if (!res.ok) showError(localizeText(res.error) || t('应用代理设置失败'));
     await refresh();
   } catch (err) {
-    showError(err.message);
+    showError(localizeText(err.message));
   } finally {
     setBusy(false);
     renderSite();
@@ -372,8 +399,10 @@ async function setSiteBinding(action) {
       const effective = matchBinding(host, currentState.bindings);
       flashSiteHint(
         effective
-          ? `当前域名未单独绑定；继承自 ${effective.pattern}，如需解除请到设置页删除该绑定。`
-          : '当前域名未绑定，正在跟随全局模式。',
+          ? t('当前域名未单独绑定；继承自 {pattern}，如需解除请到设置页删除该绑定。', {
+              pattern: effective.pattern,
+            })
+          : t('当前域名未绑定，正在跟随全局模式。'),
       );
       renderSite();
       return;
@@ -393,10 +422,10 @@ async function setSiteBinding(action) {
       res = await send({ type: 'SET_BINDING', pattern: boundPattern, action: 'proxy', accountId });
     }
     if (res && res.state) currentState = res.state;
-    if (res && !res.ok) showError(res.error || '保存站点绑定失败');
+    if (res && !res.ok) showError(localizeText(res.error) || t('保存站点绑定失败'));
     await refresh();
   } catch (err) {
-    showError(err.message);
+    showError(localizeText(err.message));
   } finally {
     setBusy(false);
     renderSite();
@@ -415,10 +444,10 @@ async function changeSiteAccount() {
   try {
     const res = await send({ type: 'SET_BINDING', pattern: boundPattern, action: 'proxy', accountId });
     if (res && res.state) currentState = res.state;
-    if (res && !res.ok) showError(res.error || '切换账户失败');
+    if (res && !res.ok) showError(localizeText(res.error) || t('切换账户失败'));
     await refresh();
   } catch (err) {
-    showError(err.message);
+    showError(localizeText(err.message));
   } finally {
     setBusy(false);
     renderSite();
@@ -432,8 +461,8 @@ async function runExitTest() {
   els.testResult.className = 'test-result';
   const siteHost = activeSite && activeSite.supported ? activeSite.host : '';
   const pendingText = siteHost
-    ? `正在按当前页面路由（${siteHost}）检测出口…`
-    : '正在检测全局出口 IP…';
+    ? t('正在按当前页面路由（{host}）检测出口…', { host: siteHost })
+    : t('正在检测全局出口 IP…');
   els.testResult.textContent = pendingText;
   lastTestText = pendingText;
   try {
@@ -445,38 +474,55 @@ async function runExitTest() {
       if (route) {
         const why =
           route.reason === 'binding'
-            ? `站点绑定 ${route.pattern}`
+            ? t('站点绑定 {pattern}', { pattern: route.pattern })
             : route.reason === 'auto-rule'
-              ? `自动模式 · ${route.action === 'direct' ? '直连规则' : '代理规则'} ${route.pattern}`
+              ? t('自动模式 · {kind} {pattern}', {
+                  kind: route.action === 'direct' ? t('直连规则') : t('代理规则'),
+                  pattern: route.pattern,
+                })
               : route.reason === 'auto-default'
-                ? `自动模式 · 未匹配（默认${route.unmatched === 'proxy' ? '代理' : '直连'}）`
-                : '全局';
+                ? t('自动模式 · 未匹配（默认{fallback}）', {
+                    fallback: route.unmatched === 'proxy' ? t('代理') : t('直连'),
+                  })
+                : t('全局');
         prefix =
           route.type === 'direct'
-            ? `当前页面：直连（${why}）`
-            : `当前页面：代理 · ${route.accountName}（${why}）`;
+            ? t('当前页面：直连（{why}）', { why })
+            : t('当前页面：代理 · {account}（{why}）', { account: route.accountName, why });
       } else {
-        prefix = '全局出口 IP';
+        prefix = t('全局出口 IP');
       }
-      lastTestText = `${prefix} · 出口 IP ${res.ip} · ${res.source} · ${res.elapsedMs} ms（实时）`;
+      lastTestText = `${prefix} · ${t('出口 IP {ip} · {source} · {elapsed} ms（实时）', {
+        ip: res.ip,
+        source: res.source,
+        elapsed: res.elapsedMs,
+      })}`;
     } else {
       els.testResult.className = 'test-result error';
       const detail =
         Array.isArray(res.attempts) && res.attempts.length
-          ? '（' + res.attempts.map((a) => `${a.source}: ${a.error}`).join('；') + '）'
+          ? t('（{items}）', {
+              items: res.attempts
+                .map((a) => `${a.source}: ${localizeText(a.error)}`)
+                .join(t('；')),
+            })
           : '';
       const route = res.route;
       const routeText = route
         ? route.type === 'direct'
-          ? '当前页面：直连'
-          : `当前页面：代理 · ${route.accountName}`
-        : '全局出口';
-      lastTestText = `${routeText} 检测失败：${res.error}${detail}`;
+          ? t('当前页面：直连')
+          : t('当前页面：代理 · {account}', { account: route.accountName })
+        : t('全局出口');
+      lastTestText = t('{route} 检测失败：{error}{detail}', {
+        route: routeText,
+        error: localizeText(res.error),
+        detail,
+      });
     }
     els.testResult.textContent = lastTestText;
   } catch (err) {
     els.testResult.className = 'test-result error';
-    lastTestText = err.message;
+    lastTestText = localizeText(err.message);
     els.testResult.textContent = lastTestText;
   } finally {
     setBusy(false);

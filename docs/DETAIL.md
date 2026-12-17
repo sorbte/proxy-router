@@ -33,11 +33,12 @@ The extension has one writer and two read/write clients:
 | Backup | `extension/src/lib/backup.js` | Backup envelope, export payload, import parsing, format/schema/version checks, checksum |
 | Auto-list text format | `extension/src/lib/autoRules.js` | v2 `.txt` formatting/parsing for the direct/proxy lists and merge semantics |
 | Serial queue | `extension/src/lib/serial.js` | Orders asynchronous work; keeps a cold-start reconcile behind a user action or vice versa |
-| Formatting | `extension/src/lib/format.js` | UI strings for modes, accounts and protocols |
+| Formatting | `extension/src/lib/format.js` | Locale-aware UI strings for modes, accounts and protocols |
+| Localization | `extension/src/shared/i18n.js`, `i18n-messages-*.js`, `extension/_locales/` | English / Simplified Chinese runtime and dictionaries, locale preference, manifest name and description |
 | Constants | `extension/src/lib/constants.js` | Modes, protocols, exit-IP probe endpoints |
 | Popup | `extension/src/popup/` | Mode switch, current-site binding, current-page route, exit-IP check |
 | Options | `extension/src/options/` | Accounts (SOCKS5 no-auth state), site bindings, dual auto lists, global/PAC view, backup/restore |
-| Shared styles | `extension/src/shared/` | Design tokens and the common component layer |
+| Shared styles | `extension/src/shared/` | Design tokens and the common component layer alongside the i18n modules |
 
 Data flow:
 
@@ -62,6 +63,12 @@ are serialized by a single promise queue: `commit()` reads the latest state (for
 reload from storage), applies a mutator to a structured clone, then calls `commitDraft()`,
 which normalizes, applies, stores and updates the badge.
 
+UI pages keep the language preference in their shared extension-origin `localStorage`
+(`proxyRouterLocale`) and notify the service worker with `SET_UI_LOCALE`; the worker stores
+the resolved locale separately as `proxyRouterUiLocale` for the toolbar title. That UI
+preference is not part of `proxyRouterState`, is not serialized by the state write queue
+and is never included in backups.
+
 ## Message API
 
 All calls return a promise. Most resolve to `{ ok: true, state, ... }` or
@@ -71,6 +78,7 @@ shows it in its error banner or toast.
 
 | Type | Payload | Effect |
 | --- | --- | --- |
+| `SET_UI_LOCALE` | `{ locale: 'zh-CN' \| 'en' }` | Stores the resolved interface locale in `proxyRouterUiLocale` and refreshes toolbar titles; not part of proxy state or backups |
 | `GET_STATE` | — | Returns the normalized state plus diagnostics (`levelOfControl`, `needsPac`, binding and auth counts, current proxy value, PAC script and size when applicable) |
 | `SET_MODE` | `{ mode }` | Global mode; rejected for Auto/Proxy when no account exists |
 | `SET_ACCOUNT` | `{ account: { id?, scheme, host, port, username?, password? } }` | Creates or updates an account; the new id is returned as `accountId`; the first account becomes the default. Username/password are kept only for HTTP/HTTPS; a SOCKS5 account discards them |
@@ -178,7 +186,11 @@ hosts are returned unchanged.
 
 ## State model
 
-One key in `chrome.storage.local`: `proxyRouterState`. Schema version 3:
+The live configuration and interface locale use two keys in `chrome.storage.local`:
+`proxyRouterState` (the configuration below) and `proxyRouterUiLocale` (the resolved
+interface language mirrored for toolbar titles: `zh-CN` or `en`). An optional one-slot
+rollback snapshot uses `proxyRouterStateBackup` while an imported configuration can still
+be undone (see Backup and restore). Only `proxyRouterState` is backup data; schema version 3:
 
 ```json
 {
@@ -253,7 +265,7 @@ Normalization on every read and write:
 - `updatedAt` accepts only positive numbers and `lastError.message` is capped at 500.
 
 `version: 3` is the storage schema version and is independent of the extension version
-(2.0.0).
+(2.1.0).
 
 ### Local migration (one-way)
 
@@ -283,7 +295,7 @@ JSON file. Both directions are message types (`EXPORT_BACKUP`, `IMPORT_BACKUP`,
 `GET_BACKUP_SNAPSHOT`, `RESTORE_BACKUP_SNAPSHOT`); the service worker remains the only writer
 and applies an imported state through the same `commitDraft()` path as every other change.
 
-**Import / export is deliberately not backward compatible in 2.0.0.** The format version and
+**Import / export is deliberately not backward compatible since 2.0.0.** The format version and
 the data schema version are exact matches, not ranges. Old 1.x backup files are rejected with
 `format-too-old` or `schema-too-old`; newer files are rejected with `format-too-new` or
 `schema-too-new` and ask the user to upgrade. Local-storage migration is separate and never
@@ -298,7 +310,7 @@ The file is UTF-8 JSON with a stable v2 envelope:
   "format": "proxy-router-backup",
   "formatVersion": 2,
   "createdAt": 1765680000000,
-  "extensionVersion": "2.0.0",
+  "extensionVersion": "2.1.0",
   "stateVersion": 3,
   "includesCredentials": true,
   "counts": {
@@ -582,8 +594,31 @@ not observe the temporary change.
 
 ## User interface
 
-The interface is Simplified Chinese. Both pages share the same vintage-desktop component
-layer and use `aria-checked` / `role="radio"` semantics for the segmented controls.
+The interface is available in **English** and **Simplified Chinese**. The default
+preference is `auto`: the Chromium UI language (`chrome.i18n.getUILanguage()`, falling back
+to `navigator.languages`) selects Simplified Chinese when it starts with `zh` and English
+for every other locale. Users can override this under **Global & advanced →
+Interface language** (`Auto (follow browser)` / `简体中文` / `English`); both pages read the
+shared `localStorage` key `proxyRouterLocale` and reload when it changes. On load each page
+resolves the locale, sets `<html lang>` and sends `SET_UI_LOCALE` to the service worker,
+which stores `proxyRouterUiLocale` and uses the same language for the toolbar title.
+Extension name and description are localized by Chromium through `_locales/en` and
+`_locales/zh_CN` (`default_locale: "en"`).
+
+Localization is implemented in `extension/src/shared/i18n.js` with the static-markup table
+in `i18n-messages-static.js` and runtime/dictionary entries in `i18n-messages-app.js`.
+Chinese source strings are the dictionary keys; `t()` returns English in `en` mode and the
+original Chinese otherwise, and `applyStaticI18n()` translates static text nodes and
+`placeholder` / `title` / `aria-label` / `alt` attributes on load. Backend errors produced
+by the service worker are localized where displayed with `localizeText()`; a missing key
+falls back to the Chinese source so the UI remains usable. Both pages share the same
+vintage-desktop component layer and use `aria-checked` / `role="radio"` semantics for the
+segmented controls.
+
+Generated fallback names for unnamed accounts and legacy `默认账户` names also follow the
+runtime locale (`Account 1` / `账户 1`, `Default account` / `默认账户`); names already
+stored in `proxyRouterState` remain user data and are never rewritten when the interface
+language changes.
 
 The settings window fills the viewport at a fixed height. Its main content area scrolls
 internally, and long lists (accounts, site bindings, direct and proxy auto lists) are capped
@@ -608,11 +643,11 @@ Popup (toolbar icon):
 Options page: one page, five views, hash-routed (`#accounts`, `#sites`, `#rules`,
 `#general`, `#backup`) and reachable from the vintage menu bar (File / Edit / View / Help) as
 well. The File menu also carries the backup export and import entries. The Help menu contains
-使用说明 (F1), 检查更新 (GitHub release check with release notes and a link to the Release
-page) and 关于 (version and permissions summary).
+Help (`使用说明`, F1), Check for updates (`检查更新`, GitHub release check with release notes
+and a link to the Release page) and About (`关于`, version and permissions summary).
 
 - **Accounts** — list with the default radio, scheme chip, host:port and auth hint (SOCKS5
-  rows say 仅无认证); inline editor with validation; empty state. Choosing SOCKS5 hides the
+  rows say `仅无认证` / "no authentication only"); inline editor with validation; empty state. Choosing SOCKS5 hides the
   username / password fields, shows a notice explaining Chromium's no-auth limitation and a
   compatible save action row, and never sends credentials. Choosing HTTP / HTTPS restores the
   optional Basic credential fields. The default account is always one of the configured
@@ -621,7 +656,7 @@ page) and 关于 (version and permissions summary).
   manual add form (account select disabled for Direct); confirmation on delete.
 - **Auto-mode lists** — an unmatched-domain selector (Direct / Proxy, default Direct) with
   a descriptive note and current badge; side-by-side direct and proxy list cards with rule
-  counts, match-type chips (根域及子域 / 仅子域 / 通配符 / 精确地址 / CIDR), per-row move
+  counts, match-type chips (root and subdomains / subdomains only / wildcard / exact address / CIDR; `根域及子域` / `仅子域` / `通配符` / `精确地址`), per-row move
   to the other list and delete with confirmation, and a note that proxy rules use the
   default account. The bulk add row has a direct / proxy target selector, live
   "will add / move / skip duplicate" feedback, import and export buttons. Rule import
@@ -629,14 +664,15 @@ page) and 关于 (version and permissions summary).
   the header must be the first non-blank line, later blank / `#` / `//` comment lines are
   ignored, files are capped at 1 MB, and legacy plain files or other formats show an
   inline reason in the rules feedback banner.
-- **Global & advanced** — mode cards (Auto/Proxy disabled while no account exists), a
-  summary of the current auto counts / fallback / binding count, PAC preview, a note that
-  the old local-network bypass switch moved to editable direct-list defaults, and
-  restore-defaults confirmation.
+- **Global & advanced** — interface language selector (Auto / 简体中文 / English), mode
+  cards (Auto/Proxy disabled while no account exists), a summary of the current auto
+  counts / fallback / binding count, PAC preview, a note that the old local-network bypass
+  switch moved to editable direct-list defaults, and restore-defaults confirmation.
 - **Backup & restore** — export card with account / binding / dual-list counts and an
   "include credentials" checkbox (SOCKS5 carries none); import card with file picker,
   strict v2/v3 compatibility preview, warnings, and an overwrite confirmation; a snapshot
-  card showing the state saved before the last import with a one-shot 撤销导入 action.
+  card showing the state saved before the last import with a one-shot Undo import
+  (`撤销导入`) action.
 
 Version strings in the title bar, status bar and About dialog are filled from
 `chrome.runtime.getManifest()`, so they follow `manifest.json` automatically.
@@ -682,7 +718,7 @@ Do not remove/uninstall the extension when updating: uninstall clears its local 
 If the extension was previously loaded from another folder, pass that folder to the first
 run (`-InstallDir` / `--dir`) so its data is preserved.
 
-Updating from 1.x to 2.0.0 keeps the folder and extension ID, so accounts, bindings and
+Updating from 1.x to 2.0.0 or newer keeps the folder and extension ID, so accounts, bindings and
 the old whitelist are migrated once in local storage to schema v3 (see State model).
 Backup files and auto-rule text files are **not** migrated: export fresh v2 backups and
 auto-list files after updating. Do not downgrade after using schema v3 unless you have a
@@ -714,7 +750,7 @@ scripts (or by extracting it over the loaded folder) and a Reload; stored data i
 | SOCKS5 proxy asks for a username/password or fails authentication | Chromium's SOCKS5 client does not support username/password authentication (no-auth only) | Use a no-auth SOCKS5 proxy, or recreate the proxy as an HTTP / HTTPS account with Basic credentials; SOCKS5 credential fields are intentionally absent and any old credentials are stripped |
 | A local / private host unexpectedly goes through the proxy in Auto or Proxy mode | The old local-bypass switch was removed. Auto mode uses the editable direct list for local rules; global Proxy ignores it | In Auto mode add/edit the host or IPv4 CIDR in 自动模式清单 → 直连, or add a direct site binding. In global Proxy add a direct site binding; Direct mode ignores both auto lists |
 | An unmatched host goes direct although you expected the proxy | Auto mode's unmatched fallback is Direct by default | In 自动模式清单 choose 未匹配域名 → 代理 · 默认账户, or add a matching proxy rule; the fallback does not apply in global Direct/Proxy modes |
-| Importing an old backup is rejected (`format-too-old` or `schema-too-old`) | 2.0.0 accepts only v2 backup envelopes with payload version 3; old backups are not migrated | Import the old backup with the older extension, upgrade, then export a fresh v2 backup from 2.0.0 |
+| Importing an old backup is rejected (`format-too-old` or `schema-too-old`) | 2.1.0 accepts only v2 backup envelopes with payload version 3; old backups are not migrated | Import the old backup with the older extension, upgrade to 2.0.0 or newer, then export a fresh v2 backup |
 | Importing an old rules `.txt` is rejected | The auto-list file format changed: the v2 header plus `[direct]` / `[proxy]` sections are required; plain/CSV lists are unsupported | Recreate the files in the new format or export a fresh file from 自动模式清单 |
 | Newer backup rejected (`format-too-new` / `schema-too-new`) | The file came from a newer extension version | Update Proxy Router first; the extension deliberately refuses unknown newer schemas |
 | A proxy login dialog appears on the browser's new-tab page although credentials are configured | Browser-level requests (browser UI and the built-in new-tab page) are not visible to extension `webRequest`; the session auth cache stays cold if the credentials were rejected or the warm-up has not run | Make sure the account has a valid username and password and the new-tab route is the intended authenticated proxy, then reload the extension or restart the browser so the warm-up can run. The extension never adds a direct fallback automatically |
@@ -743,7 +779,7 @@ scripts (or by extracting it over the loaded folder) and a Reload; stored data i
   Proxy ignore both auto lists. Global Proxy routes loopback and private addresses through
   the proxy unless a direct site binding overrides them; Auto direct behavior for local
   addresses comes from editable direct-list rules.
-- Backup import/export is not backward compatible: 2.0.0 only accepts formatVersion 2 and
+- Backup import/export is not backward compatible: 2.1.0 only accepts formatVersion 2 and
   payload version 3. Auto-list text import/export likewise only accepts the new `[direct]` /
   `[proxy]` v2 format. Local-storage migration from older versions does not change this.
 - Chromium applies PAC per request for new connections; long-lived connections keep their
@@ -762,6 +798,12 @@ scripts (or by extracting it over the loaded folder) and a Reload; stored data i
 - Incognito windows require the user to enable **Allow in incognito** on the extension
   details page; the extension configures the regular proxy scope, so incognito traffic
   follows that configuration only after the permission is granted.
+- The interface supports English and Simplified Chinese only. A browser UI language
+  starting with `zh` selects Simplified Chinese (including variants such as `zh-Hant`);
+  every other browser UI language falls back to English. The in-app language selector
+  controls the popup, options page and toolbar title; the extension name and description
+  shown in browser UI are localized through `_locales` according to the browser's UI
+  language instead.
 - Chrome / Edge only. The extension relies on Chromium's `chrome.proxy`; Firefox's proxy
   model and PAC behavior differ.
 - The test proxy server under `server/` is a development aid, not a production service. It

@@ -10,6 +10,11 @@ HTTP / HTTPS / SOCKS5 proxies, with per-site rules that override the global mode
 
 - **Three global modes.** Auto, Direct and Proxy. Click the toolbar icon and switch; the
   proxy configuration is applied immediately.
+- **English and Simplified Chinese UI.** The popup, settings page and toolbar tooltip are
+  available in English and Simplified Chinese. On first use the interface follows the
+  browser UI language (`zh*` → Simplified Chinese, any other locale → English); switch it any
+  time under **Global & advanced → Interface language**. The preference stays on this
+  device and is shared by the popup and settings page.
 - **Multiple proxy accounts.** Add any number of HTTP, HTTPS (TLS) or SOCKS5 accounts,
   pick a default, and optionally give HTTP / HTTPS accounts a username and password.
   SOCKS5 accounts are usable with **no authentication only**: Chromium's SOCKS5 client
@@ -34,8 +39,9 @@ HTTP / HTTPS / SOCKS5 proxies, with per-site rules that override the global mode
 - **Self-healing configuration.** The service worker re-applies the proxy settings on
   startup, install/update and every wake-up, reads the value back, and reports when another
   extension or an enterprise policy has taken control.
-- **Backup and restore.** Export every account, site binding, dual auto list, fallback and
-  option into one v2 JSON backup, then import it on another machine. v2.0.0 imports only the
+- **Backup and restore.** Export every proxy account, site binding, dual auto list, fallback
+  and proxy option into one v2 JSON backup, then import it on another machine (the interface
+  language preference stays local and is not part of a backup). It imports only the
   new backup format and data version (older backups are rejected), previews the contents,
   checks the checksum, and keeps a one-click undo of the configuration it replaces.
 - **Local-only state.** Accounts, bindings and rules live in `chrome.storage.local`.
@@ -101,7 +107,7 @@ accounts, site bindings, auto rule lists) stay the same, so nothing needs to be 
 again. Existing local storage from 1.x is migrated once to the v3 layout; this is separate
 from **backup / rules-file import**, which is not backward compatible. To move an existing
 1.x configuration to another machine, first import its legacy backup into a 1.x install,
-then upgrade that install in place and export a fresh v2 backup from 2.0.0.
+then upgrade that install in place and export a fresh v2 backup from 2.0.0 or newer.
 
 **Windows**
 
@@ -113,14 +119,14 @@ then upgrade that install in place and export a fresh v2 backup from 2.0.0.
 .\scripts\install.ps1
 
 # or update from an offline package
-.\scripts\install.ps1 -Source .\proxy-router-extension-v2.0.0.zip
+.\scripts\install.ps1 -Source .\proxy-router-extension-v2.1.0.zip
 ```
 
 **Linux / macOS**
 
 ```bash
 ./scripts/install.sh                                                    # latest GitHub release
-./scripts/install.sh --source ./proxy-router-extension-v2.0.0.zip       # offline package
+./scripts/install.sh --source ./proxy-router-extension-v2.1.0.zip       # offline package
 ```
 
 For an offline package, keep the release's `SHA256SUMS.txt` next to the zip; the scripts
@@ -132,8 +138,9 @@ extension** — uninstalling clears its local settings.
 
 There is also an in-app check: **Settings → Help → Check for updates**. It queries the
 GitHub release API when you click it, compares versions, and shows the release notes plus
-an **打开 Release 页面** button when a newer version exists; clicking that button opens the
-GitHub Release page in a new tab. When the installed version is current it only says so.
+an **Open Release page** (`打开 Release 页面`) button when a newer version exists; clicking
+that button opens the GitHub Release page in a new tab. When the installed version is
+current it only says so.
 Chrome / Edge still do not allow an unpacked extension to replace its own files, so
 download the update package from the Release page, apply it with the updater script (or
 extract the zip over the loaded folder) and click Reload; the extension ID and stored
@@ -151,8 +158,12 @@ Releases and assets: <https://github.com/sorbte/proxy-router/releases>
 
 ## Usage
 
-The extension interface is **Simplified Chinese**. Labels below are quoted as they appear
-in the UI, with an English gloss.
+The interface is available in **English** and **Simplified Chinese**. It follows the
+browser UI language on first use (`zh*` → Simplified Chinese, other locales → English);
+change it at any time under **Global & advanced → Interface language**
+(`全局与高级 → 界面语言`). The preference is stored locally and shared by the popup and
+settings page. Labels below are quoted from the English UI, with the Chinese label in
+parentheses.
 
 ### Popup
 
@@ -180,7 +191,7 @@ One page with five views, reachable from the sidebar or the menu bar:
 | Proxy accounts (`代理账户`) | Add / edit / delete accounts (name, scheme, host, port; optional username / password only for HTTP / HTTPS), choose the default account. SOCKS5 hides the credential fields and explains that Chromium supports no-auth SOCKS5 only |
 | Site bindings (`站点绑定`) | List and delete bindings, add one manually (domain → Direct or an account) |
 | Auto-mode lists (`自动模式清单`) | Unmatched default selector (Direct / Proxy), separate direct and proxy rule lists, per-rule move / delete, bulk add to either list, v2 `.txt` import / export, per-list counts and empty states |
-| Global & advanced (`全局与高级`) | Mode cards, PAC preview, note that local rules moved to the auto direct list, restore defaults |
+| Global & advanced (`全局与高级`) | Mode cards, PAC preview, note that local rules moved to the auto direct list, restore defaults, interface language selector (Auto / 简体中文 / English) |
 | Backup & restore (`备份与恢复`) | Export the whole configuration (optionally without HTTP / HTTPS credentials), v2 / v3-only import with preview and warnings, undo the last import |
 
 Destructive actions ask for confirmation; validation errors, save confirmations and
@@ -191,10 +202,12 @@ proxy-application errors are shown inline.
 `备份与恢复` moves a complete configuration between profiles or machines.
 
 - **Export** writes every account, site binding, both auto lists (including the unmatched
-  fallback), the global mode and the remaining options into one UTF-8 **v2** JSON file named
+  fallback), the global mode and the remaining proxy options into one UTF-8 **v2** JSON file
+  named
   `proxy-router-backup-v<version>-<yyyymmdd-hhmm>.json`. Including the account usernames and
   passwords is on by default for HTTP / HTTPS accounts (SOCKS5 has no credentials to
-  export); clear the checkbox to write a credential-free copy. The file is plain text, so
+  export); clear the checkbox to write a credential-free copy. The interface language
+  preference is device-local and never written to the backup. The file is plain text, so
   store it like a password.
 - **Import** parses the file and shows a preview before anything is written: source version,
   data version, export time, counts, the mode and default account it would restore, the
@@ -326,6 +339,9 @@ the credentials it fails silently (the warm-up request has no tab and is not ret
 - No build step and no runtime dependencies: the extension is plain ES modules loaded
   as-is from `extension/`.
 - Firefox is not supported: the extension depends on Chromium's `chrome.proxy` behavior.
+- The interface is available in English and Simplified Chinese; other browser UI languages
+  fall back to English. Chinese variants (including `zh-Hant`) currently select Simplified
+  Chinese.
 
 ## Layout
 
@@ -334,12 +350,13 @@ proxy-router/
 ├── extension/               # the loadable extension
 │   ├── manifest.json
 │   ├── icons/               # 16/32/48/128 px
+│   ├── _locales/            # localized extension name and description (en, zh_CN)
 │   └── src/
 │       ├── background.js    # service worker: state machine, proxy application, message API
 │       ├── lib/             # pure modules: PAC, routing, state, backup, serial queue, formatting
 │       ├── popup/           # toolbar popup
 │       ├── options/         # settings page (five views)
-│       └── shared/          # design tokens and component styles
+│       └── shared/          # i18n runtime/dictionaries, design tokens and component styles
 ├── server/                  # optional proxy server for manual testing (Python standard library)
 ├── scripts/                 # installer/update scripts, syntax check, icon generator, packaging
 ├── docs/                    # full manual

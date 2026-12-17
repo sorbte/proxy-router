@@ -43,6 +43,7 @@ import { levelOfControlText } from './lib/format.js';
 import { createSerialQueue } from './lib/serial.js';
 import { effectiveModeId, resolveRoute } from './lib/route.js';
 import { decideProxyAuthResponse } from './lib/auth.js';
+import { UI_LOCALE_KEY, resolveLocale, setRuntimeLocale, t } from './shared/i18n.js';
 import {
   LATEST_RELEASE_API,
   RELEASES_PAGE,
@@ -51,6 +52,19 @@ import {
 
 /** @type {object|null} */
 let cachedState = null;
+/** 从用户界面同步过来的界面语言（用于工具栏提示）；默认跟随浏览器语言。 */
+const localeReady = (async () => {
+  let preference = 'auto';
+  try {
+    const stored = await chrome.storage.local.get(UI_LOCALE_KEY);
+    if (stored && (stored[UI_LOCALE_KEY] === 'en' || stored[UI_LOCALE_KEY] === 'zh-CN')) {
+      preference = stored[UI_LOCALE_KEY];
+    }
+  } catch {
+    /* ignore */
+  }
+  setRuntimeLocale(resolveLocale(preference));
+})();
 /** @type {Promise<object>|null} */
 let initPromise = null;
 /**
@@ -185,14 +199,28 @@ function badgeModeForTab(state, tab) {
 /** 给单个标签页绘制图标 / 徽标 / 提示：按该标签页实际路由，而不是全局模式。 */
 async function paintTabBadge(tab, state, ok) {
   if (!tab || tab.id == null) return;
+  await localeReady;
   const modeId = badgeModeForTab(state, tab);
   const badge = MODES.find((mode) => mode.id === modeId) || MODES[0];
   const host = tabHost(tab);
+  // 工具栏各部分独立更新：图标加载或某一部分失败时，不阻断徽标与提示。
   try {
     await chrome.action.setBadgeText({ tabId: tab.id, text: ok ? badge.badge : '!' });
+  } catch {
+    /* ignore */
+  }
+  try {
     await chrome.action.setBadgeBackgroundColor({ tabId: tab.id, color: ok ? badge.color : '#dc2626' });
+  } catch {
+    /* ignore */
+  }
+  try {
     await chrome.action.setIcon({ tabId: tab.id, path: ok ? MODE_ICONS[modeId] : BASE_ICONS });
-    const title = `Proxy Router · ${ok ? badge.label : '代理未生效'}${host ? ` · ${host}` : ''}`;
+  } catch {
+    /* ignore */
+  }
+  try {
+    const title = `Proxy Router · ${t(ok ? badge.label : '代理未生效')}${host ? ` · ${host}` : ''}`;
     await chrome.action.setTitle({ tabId: tab.id, title });
   } catch {
     /* ignore */
@@ -201,12 +229,25 @@ async function paintTabBadge(tab, state, ok) {
 
 /** 刷新默认徽标与全部标签页：状态提交、启动、安装时调用。 */
 async function refreshActionBadges(state, ok = true) {
+  await localeReady;
   const globalBadge = MODES.find((mode) => mode.id === state.mode) || MODES[0];
   try {
     await chrome.action.setBadgeText({ text: ok ? globalBadge.badge : '!' });
+  } catch {
+    /* ignore */
+  }
+  try {
     await chrome.action.setBadgeBackgroundColor({ color: ok ? globalBadge.color : '#dc2626' });
+  } catch {
+    /* ignore */
+  }
+  try {
     await chrome.action.setIcon({ path: ok ? MODE_ICONS[state.mode] : BASE_ICONS });
-    await chrome.action.setTitle({ title: `Proxy Router · ${ok ? globalBadge.label : '代理未生效'}` });
+  } catch {
+    /* ignore */
+  }
+  try {
+    await chrome.action.setTitle({ title: `Proxy Router · ${t(ok ? globalBadge.label : '代理未生效')}` });
   } catch {
     /* ignore */
   }
@@ -707,7 +748,7 @@ async function handleSetAccount(message) {
       accountId = newAccountId(draft.accounts);
       const newAccount = {
         id: accountId,
-        name: name || `账户 ${draft.accounts.length + 1}`,
+        name: name || t('账户 {number}', { number: draft.accounts.length + 1 }),
         ...result.proxy,
       };
       if (allowCredentials && username) {
@@ -805,9 +846,20 @@ async function handleSetBinding(message) {
 }
 
 async function handleMessage(message) {
+  await localeReady;
   const type = message && message.type;
 
   switch (type) {
+    case 'SET_UI_LOCALE': {
+      const locale = message.locale === 'en' ? 'en' : 'zh-CN';
+      await chrome.storage.local.set({ [UI_LOCALE_KEY]: locale });
+      setRuntimeLocale(locale);
+      if (cachedState) {
+        refreshActionBadges(cachedState, stateApplied(cachedState)).catch(() => {});
+      }
+      return { ok: true };
+    }
+
     case 'GET_STATE': {
       await initPromise;
       const state = await getState(true);
@@ -1366,12 +1418,18 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 chrome.runtime.onInstalled.addListener((details) => {
-  initPromise = enqueue(() => reconcile(`installed:${details.reason}`));
+  initPromise = enqueue(async () => {
+    await localeReady;
+    return reconcile(`installed:${details.reason}`);
+  });
   initPromise.catch((err) => console.error(err));
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  initPromise = enqueue(() => reconcile('startup'));
+  initPromise = enqueue(async () => {
+    await localeReady;
+    return reconcile('startup');
+  });
   initPromise.catch((err) => console.error(err));
 });
 
@@ -1400,12 +1458,22 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'local' && changes[STORAGE_KEY] && changes[STORAGE_KEY].newValue) {
     cachedState = sanitizeState(changes[STORAGE_KEY].newValue);
   }
+  if (areaName === 'local' && changes[UI_LOCALE_KEY]) {
+    const locale = changes[UI_LOCALE_KEY].newValue;
+    setRuntimeLocale(locale === 'en' ? 'en' : 'zh-CN');
+    if (cachedState) {
+      refreshActionBadges(cachedState, stateApplied(cachedState)).catch(() => {});
+    }
+  }
 });
 
 // service worker 每次被唤醒都重新应用一次配置（幂等）。
 // 必须走串行队列：保证冷启动 reconcile 先于随后的用户操作完成，
 // 否则可能出现「绑定已保存、但浏览器仍应用旧 PAC」的竞态。
-initPromise = enqueue(() => reconcile('worker-start'));
+initPromise = enqueue(async () => {
+  await localeReady;
+  return reconcile('worker-start');
+});
 initPromise.catch((err) => console.error(err));
 
 // 注册代理认证监听（必须顶层注册，service worker 被认证事件唤醒时才能收到）。

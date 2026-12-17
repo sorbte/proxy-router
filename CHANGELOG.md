@@ -4,6 +4,37 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-17
+
+### Added
+
+- **English and Simplified Chinese interface.** The popup, settings page, confirmations,
+  toasts, validation errors, backup / rules feedback and toolbar titles now follow a shared
+  interface language. On first use the extension follows the browser UI language (`zh*` →
+  Simplified Chinese, every other locale → English).
+- **Language selector.** **Global & advanced → Interface language** offers Auto
+  (follow browser), 简体中文 and English. The choice is stored locally under
+  `proxyRouterLocale` in the extension pages and mirrored by the service worker as
+  `proxyRouterUiLocale` for toolbar titles; it is not part of proxy state or backups.
+- **Localized manifest metadata.** `_locales/en` and `_locales/zh_CN` localize the
+  extension name and description shown by Chrome / Edge.
+- **Shared i18n runtime.** `extension/src/shared/i18n.js` with static-markup and runtime
+  dictionaries provides `t()`, `localizeText()` and static DOM translation for both UI
+  pages; pure library helpers (`format`, `route`, backup and rules parsers) follow the same
+  runtime locale while keeping Simplified Chinese as the source / fallback language.
+
+### Changed
+
+- Toolbar painting now updates badge text, badge color, icon and title independently, so a
+  failure in one `chrome.action` call cannot skip the localized title or the other updates.
+- English copy is available across all five settings views, dialogs, empty states, bulk
+  rule editing, backup preview / import / undo, popup states and exit-IP result messages.
+- Generated fallback names for new unnamed accounts and legacy default accounts follow the
+  active interface language; account names already stored in state are left unchanged as
+  user data when the language changes.
+- Version 2.1.0. No new permissions or outbound requests; the backup format (v2), data
+  schema (v3), local-storage migration and no-auth-only SOCKS5 behavior are unchanged.
+
 ## [2.0.0] - 2026-12-17
 
 ### Added

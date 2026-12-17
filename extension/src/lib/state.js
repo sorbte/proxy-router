@@ -30,6 +30,7 @@ import {
   normalizeWhitelist,
   validateProxy,
 } from './pac.js';
+import { t } from '../shared/i18n.js';
 
 export const STORAGE_KEY = 'proxyRouterState';
 export const STATE_VERSION = 3;
@@ -112,7 +113,7 @@ function sanitizeAccounts(input, legacyProxy, allowLegacyMigration = true) {
     const name =
       typeof raw.name === 'string' && raw.name.trim()
         ? raw.name.trim().slice(0, 40)
-        : `账户 ${out.length + 1}`;
+        : t('账户 {number}', { number: out.length + 1 });
     const username = typeof raw.username === 'string' ? raw.username.trim().slice(0, 128) : '';
     const password = typeof raw.password === 'string' ? raw.password.slice(0, 256) : '';
     const account = { id, name, ...result.proxy };
@@ -127,7 +128,7 @@ function sanitizeAccounts(input, legacyProxy, allowLegacyMigration = true) {
 
   if (!out.length && allowLegacyMigration) {
     const legacy = validateProxy(legacyProxy);
-    if (legacy.ok) out.push({ ...LEGACY_ACCOUNT, ...legacy.proxy });
+    if (legacy.ok) out.push({ ...LEGACY_ACCOUNT, name: t(LEGACY_ACCOUNT.name), ...legacy.proxy });
   }
   return out;
 }

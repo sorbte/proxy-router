@@ -30,7 +30,16 @@ import {
 } from '../lib/format.js';
 import { defaultAccountOf, findAccount, STORAGE_KEY, STATE_VERSION } from '../lib/state.js';
 import { RELEASES_PAGE, compareVersions } from '../lib/update.js';
+import {
+  getLocalePreference,
+  initI18n,
+  localizeText,
+  setLocalePreference,
+  t,
+} from '../shared/i18n.js';
 import { attachOverlayScrollbar } from '../shared/scrollbar.js';
+
+initI18n();
 
 const $ = (id) => document.getElementById(id);
 
@@ -43,6 +52,7 @@ const els = {
   statusErrorText: $('statusErrorText'),
   configError: $('configError'),
   configErrorText: $('configErrorText'),
+  languageSelect: $('languageSelect'),
   modeOptions: Array.from(document.querySelectorAll('.mode-option')),
 
   accountCount: $('accountCount'),
@@ -190,7 +200,7 @@ function send(message) {
         return;
       }
       if (!response) {
-        reject(new Error('扩展后台没有响应'));
+        reject(new Error(t('扩展后台没有响应')));
         return;
       }
       resolve(response);
@@ -210,6 +220,7 @@ function hideToast() {
 }
 
 function toast(message, isError = false) {
+  message = localizeText(message);
   const ns = 'http://www.w3.org/2000/svg';
   const icon = document.createElementNS(ns, 'svg');
   icon.setAttribute('class', 'icon');
@@ -229,6 +240,7 @@ function toast(message, isError = false) {
 }
 
 function showError(el, textEl, message) {
+  message = localizeText(message);
   if (textEl) textEl.textContent = message || '';
   el.hidden = !message;
 }
@@ -333,7 +345,7 @@ function bindDialogs() {
   });
 }
 
-function confirmAction({ title, message, confirmLabel = '删除', onConfirm }) {
+function confirmAction({ title, message, confirmLabel = t('删除'), onConfirm }) {
   const backdrop = document.createElement('div');
   backdrop.className = 'dialog-backdrop';
   backdrop.innerHTML = `
@@ -342,7 +354,7 @@ function confirmAction({ title, message, confirmLabel = '删除', onConfirm }) {
       <div class="dialog__body">
         <p class="dialog__text"></p>
         <div class="dialog__actions">
-          <button type="button" class="btn" data-confirm-cancel>取消</button>
+          <button type="button" class="btn" data-confirm-cancel>${t('取消')}</button>
           <button type="button" class="btn btn--danger" data-confirm-ok></button>
         </div>
       </div>
@@ -379,9 +391,14 @@ function renderStatus() {
   }
   if (els.statusMode) els.statusMode.textContent = modeLabel;
   if (els.autoGeneralSummary) {
-    els.autoGeneralSummary.textContent = `当前自动模式：${describeAutoCounts(state.auto)} · 未匹配 ${describeUnmatched(
-      state.auto && state.auto.unmatched,
-    )} · 站点绑定 ${(state.bindings || []).length}`;
+    els.autoGeneralSummary.textContent = t(
+      '当前自动模式：{counts} · 未匹配 {unmatched} · 站点绑定 {bindings}',
+      {
+        counts: describeAutoCounts(state.auto),
+        unmatched: describeUnmatched(state.auto && state.auto.unmatched),
+        bindings: (state.bindings || []).length,
+      },
+    );
   }
 
   els.modeOptions.forEach((btn) => {
@@ -392,14 +409,16 @@ function renderStatus() {
   els.modeOptions.forEach((btn) => {
     const needsAccount = btn.dataset.mode !== 'direct';
     btn.disabled = !hasAccounts && needsAccount;
-    if (btn.disabled) btn.title = '请先添加代理账户';
+    if (btn.disabled) btn.title = t('请先添加代理账户');
     else btn.removeAttribute('title');
   });
 
   let error = '';
-  if (state.lastError && state.lastError.message) error = state.lastError.message;
+  if (state.lastError && state.lastError.message) error = localizeText(state.lastError.message);
   else if (level !== 'controlled_by_this_extension' && level !== 'unknown') {
-    error = `代理设置未被本扩展接管（${levelOfControlText(level)}），可能被其他代理扩展或系统策略覆盖。`;
+    error = t('代理设置未被本扩展接管（{level}），可能被其他代理扩展或系统策略覆盖。', {
+      level: levelOfControlText(level),
+    });
   }
   showError(els.statusError, els.statusErrorText, error);
   if (els.configError) {
@@ -412,11 +431,16 @@ function renderStatus() {
     bindings: (state.bindings || []).length,
   };
   if (els.statusSummary) {
-    els.statusSummary.textContent = `默认账户：${
-      defaultAccount ? defaultAccount.name : '未设置'
-    } · 账户 ${counts.accounts} · 绑定 ${counts.bindings} · ${describeAutoCounts(state.auto)} · 未匹配：${describeUnmatched(
-      state.auto && state.auto.unmatched,
-    )}`;
+    els.statusSummary.textContent = t(
+      '默认账户：{account} · 账户 {accounts} · 绑定 {bindings} · {counts} · 未匹配：{unmatched}',
+      {
+        account: defaultAccount ? defaultAccount.name : t('未设置'),
+        accounts: counts.accounts,
+        bindings: counts.bindings,
+        counts: describeAutoCounts(state.auto),
+        unmatched: describeUnmatched(state.auto && state.auto.unmatched),
+      },
+    );
   }
 }
 
@@ -445,7 +469,7 @@ function renderAccounts() {
 
     const radioLabel = document.createElement('label');
     radioLabel.className = 'radio radio--dot';
-    radioLabel.title = '设为默认账户';
+    radioLabel.title = t('设为默认账户');
     const radio = document.createElement('input');
     radio.type = 'radio';
     radio.name = 'defaultAccount';
@@ -464,7 +488,7 @@ function renderAccounts() {
     if (isDefault) {
       const badge = document.createElement('span');
       badge.className = 'badge-default';
-      badge.textContent = '默认';
+      badge.textContent = t('默认');
       title.append(badge);
     }
     const schemeChip = document.createElement('span');
@@ -474,17 +498,22 @@ function renderAccounts() {
     const meta = document.createElement('div');
     meta.className = 'list-meta';
     if (account.scheme === 'socks5') {
-      meta.textContent = `${account.host}:${account.port} · 仅无认证（协议不支持用户名 / 密码）`;
+      meta.textContent = t('{host}:{port} · 仅无认证（协议不支持用户名 / 密码）', {
+        host: account.host,
+        port: account.port,
+      });
     } else {
-      meta.textContent = `${account.host}:${account.port}` + (account.username ? ` · 认证用户：${account.username}` : '');
+      meta.textContent =
+        `${account.host}:${account.port}` +
+        (account.username ? ` · ${t('认证用户：{username}', { username: account.username })}` : '');
     }
     main.append(title, meta);
 
     const actions = document.createElement('div');
     actions.className = 'list-actions';
     actions.append(
-      makeButton('编辑', 'btn btn--sm', () => beginEditAccount(account)),
-      makeButton('删除', 'btn btn--sm btn--danger', () => deleteAccount(account)),
+      makeButton(t('编辑'), 'btn btn--sm', () => beginEditAccount(account)),
+      makeButton(t('删除'), 'btn btn--sm btn--danger', () => deleteAccount(account)),
     );
 
     row.append(radioLabel, main, actions);
@@ -494,7 +523,7 @@ function renderAccounts() {
 
 function accountOptionsHtml() {
   const accounts = state.accounts || [];
-  const options = ['<option value="default">走默认</option>'];
+  const options = [`<option value="default">${t('走默认')}</option>`];
   for (const account of accounts) {
     options.push(
       `<option value="${escapeHtml(account.id)}">${escapeHtml(account.name)} · ${escapeHtml(describeProxy(account))}</option>`,
@@ -535,7 +564,7 @@ function renderBindings() {
     pattern.textContent = binding.pattern;
     const chip = document.createElement('span');
     chip.className = `chip ${binding.action === 'proxy' ? 'chip--primary' : ''}`;
-    chip.textContent = binding.action === 'direct' ? '直连' : '代理';
+    chip.textContent = binding.action === 'direct' ? t('直连') : t('代理');
     title.append(pattern, chip);
     if (binding.action === 'proxy' && binding.accountId && binding.accountId !== 'default') {
       const account = findAccount(state, binding.accountId);
@@ -553,15 +582,17 @@ function renderBindings() {
         binding.accountId && binding.accountId !== 'default'
           ? findAccount(state, binding.accountId)
           : defaultAccountOf(state);
-      meta.textContent = `使用账户：${account ? describeAccount(account) : '默认账户（未找到）'}`;
+      meta.textContent = t('使用账户：{account}', {
+        account: account ? describeAccount(account) : t('默认账户（未找到）'),
+      });
     } else {
-      meta.textContent = '匹配的站点直接连接，不使用代理';
+      meta.textContent = t('匹配的站点直接连接，不使用代理');
     }
     main.append(title, meta);
 
     const actions = document.createElement('div');
     actions.className = 'list-actions';
-    actions.append(makeButton('删除', 'btn btn--sm btn--danger', () => deleteBinding(binding)));
+    actions.append(makeButton(t('删除'), 'btn btn--sm btn--danger', () => deleteBinding(binding)));
 
     row.append(main, actions);
     els.bindingList.append(row);
@@ -576,12 +607,12 @@ let ruleTarget = 'proxy';
 let rulesBusy = false;
 
 function ruleTypeLabel(rule) {
-  if (rule === '*') return '全部域名';
+  if (rule === '*') return t('全部域名');
   if (rule.includes('/')) return parseIpv4Cidr(rule) ? 'CIDR' : 'IPv4 CIDR';
-  if (rule.includes(':')) return '精确地址';
-  if (rule.startsWith('*.')) return '仅子域';
-  if (rule.includes('*')) return '通配符';
-  return '根域及子域';
+  if (rule.includes(':')) return t('精确地址');
+  if (rule.startsWith('*.')) return t('仅子域');
+  if (rule.includes('*')) return t('通配符');
+  return t('根域及子域');
 }
 
 function autoSnapshot() {
@@ -591,11 +622,11 @@ function autoSnapshot() {
 /** 规则写操作的前置检查：state 首次加载完成前、或已有保存进行中时拒绝新操作。 */
 function canStartRulesMutation() {
   if (!state) {
-    toast('设置尚未加载完成，请稍候再试', true);
+    toast(t('设置尚未加载完成，请稍候再试'), true);
     return false;
   }
   if (rulesBusy) {
-    toast('正在保存清单，请稍候…', true);
+    toast(t('正在保存清单，请稍候…'), true);
     return false;
   }
   return true;
@@ -644,6 +675,7 @@ function parseRuleInput(text, existingRules) {
 }
 
 function setRulesFeedback(detail) {
+  detail = localizeText(detail);
   const hasDetail = Boolean(detail);
   if (hasDetail) hideToast();
   if (els.rulesFeedback) els.rulesFeedback.hidden = !hasDetail;
@@ -669,12 +701,15 @@ function createAutoRuleRow(rule, action, index) {
   const actions = document.createElement('div');
   actions.className = 'auto-rule-row__actions';
   const other = action === 'direct' ? 'proxy' : 'direct';
-  const move = makeButton(action === 'direct' ? '移到代理' : '移到直连', 'auto-mini-btn', () =>
+  const move = makeButton(t(action === 'direct' ? '移到代理' : '移到直连'), 'auto-mini-btn', () =>
     moveRule(rule, action, other),
   );
-  move.title = `将 ${rule} 移到${other === 'direct' ? '直连' : '代理'}清单`;
-  const del = makeButton('删除', 'auto-mini-btn auto-mini-btn--danger', () => deleteRule(rule, action));
-  del.title = '从清单删除';
+  move.title = t('将 {rule} 移到{list}清单', {
+    rule,
+    list: other === 'direct' ? t('直连') : t('代理'),
+  });
+  const del = makeButton(t('删除'), 'auto-mini-btn auto-mini-btn--danger', () => deleteRule(rule, action));
+  del.title = t('从清单删除');
   actions.append(move, del);
   row.append(num, value, kind, actions);
   return row;
@@ -704,14 +739,18 @@ function renderRules() {
     const account = defaultAccountOf(state);
     els.autoUnmatchedNote.textContent =
       auto.unmatched === 'proxy'
-        ? `未命中任何规则的域名走默认账户：${account ? account.name : '默认账户'}。`
-        : '未命中任何规则的域名直接连接，不经过代理。';
+        ? t('未命中任何规则的域名走默认账户：{account}。', {
+            account: account ? account.name : t('默认账户'),
+          })
+        : t('未命中任何规则的域名直接连接，不经过代理。');
   }
   if (els.autoUnmatchedBadge) {
     els.autoUnmatchedBadge.textContent =
       auto.unmatched === 'proxy'
-        ? `当前：未匹配 → 代理${defaultAccountOf(state) ? ' · ' + defaultAccountOf(state).name : ''}`
-        : '当前：未匹配 → 直连';
+        ? t('当前：未匹配 → 代理{account}', {
+            account: defaultAccountOf(state) ? ' · ' + defaultAccountOf(state).name : '',
+          })
+        : t('当前：未匹配 → 直连');
   }
   renderRuleList(els.directRulesList, els.directRulesEmpty, auto.direct, 'direct');
   renderRuleList(els.proxyRulesList, els.proxyRulesEmpty, auto.proxy, 'proxy');
@@ -722,9 +761,12 @@ function updateRulesHint() {
   if (!els.rulesHint) return;
   const text = (els.batchRules && els.batchRules.value) || '';
   const auto = autoSnapshot();
-  const targetLabel = ruleTarget === 'direct' ? '直连' : '代理';
+  const targetLabel = ruleTarget === 'direct' ? t('直连') : t('代理');
   if (!text.trim()) {
-    els.rulesHint.textContent = `将向「${targetLabel}」清单添加 0 条；同一规则只能在一个清单，已在另一清单时会移动。`;
+    els.rulesHint.textContent = t(
+      '将向「{target}」清单添加 0 条；同一规则只能在一个清单，已在另一清单时会移动。',
+      { target: targetLabel },
+    );
     return;
   }
   const other = ruleTarget === 'direct' ? 'proxy' : 'direct';
@@ -732,12 +774,27 @@ function updateRulesHint() {
   const moveCount = result.accepted.filter((rule) => auto[other].includes(rule)).length;
   const addCount = result.accepted.length - moveCount;
   const moveText = moveCount
-    ? `，从${other === 'direct' ? '直连' : '代理'}清单移动 ${moveCount} 条`
+    ? t('，从{list}清单移动 {count} 条', {
+        list: other === 'direct' ? t('直连') : t('代理'),
+        count: moveCount,
+      })
     : '';
   const invalidText = result.invalid
-    ? `，${result.invalid} 条无法识别${result.invalidItems.length ? `（${result.invalidItems.join('、')}）` : ''}`
+    ? t('，{count} 条无法识别{items}', {
+        count: result.invalid,
+        items: result.invalidItems.length ? t('（{items}）', { items: result.invalidItems.join(t('、')) }) : '',
+      })
     : '';
-  els.rulesHint.textContent = `将向「${targetLabel}」清单添加 ${addCount} 条${moveText}；跳过 ${result.duplicates} 条重复${invalidText}。`;
+  els.rulesHint.textContent = t(
+    '将向「{target}」清单添加 {add} 条{moveText}；跳过 {duplicates} 条重复{invalidText}。',
+    {
+      target: targetLabel,
+      add: addCount,
+      moveText,
+      duplicates: result.duplicates,
+      invalidText,
+    },
+  );
 }
 
 async function persistRules(autoInput) {
@@ -754,21 +811,23 @@ async function persistRules(autoInput) {
   }
   if (!res || !res.ok) {
     await refresh().catch(() => {});
-    throw new Error((res && res.error) || '保存自动模式清单失败');
+    throw new Error(localizeText(res && res.error) || t('保存自动模式清单失败'));
   }
   if (res.state) state = res.state;
   await refresh();
 }
 
-async function addRulesFromText(text, verb = '添加') {
+async function addRulesFromText(text) {
   const auto = autoSnapshot();
   const target = ruleTarget;
   const other = target === 'direct' ? 'proxy' : 'direct';
   const result = parseRuleInput(text, auto[target]);
   if (!result.accepted.length) {
     const detail = result.invalid
-      ? `无法识别 ${result.invalid} 条规则：支持域名、*.example.com、*keyword*、IPv4 CIDR 与精确 IPv6。`
-      : `输入的 ${result.duplicates} 条规则已在目标清单中，没有新增。`;
+      ? t('无法识别 {count} 条规则：支持域名、*.example.com、*keyword*、IPv4 CIDR 与精确 IPv6。', {
+          count: result.invalid,
+        })
+      : t('输入的 {count} 条规则已在目标清单中，没有新增。', { count: result.duplicates });
     setRulesFeedback(detail);
     return false;
   }
@@ -789,9 +848,12 @@ async function addRulesFromText(text, verb = '添加') {
   setRulesFeedback('');
   const skipped = result.duplicates + result.invalid;
   toast(
-    `已${verb} ${addCount} 条到「${target === 'direct' ? '直连' : '代理'}」清单${
-      moveCount ? `，移动 ${moveCount} 条` : ''
-    }${skipped ? `，跳过 ${skipped} 条重复 / 无效` : ''}`,
+    t('已添加 {count} 条到「{target}」清单{move}{skipped}', {
+      count: addCount,
+      target: target === 'direct' ? t('直连') : t('代理'),
+      move: moveCount ? t('，移动 {count} 条', { count: moveCount }) : '',
+      skipped: skipped ? t('，跳过 {count} 条重复 / 无效', { count: skipped }) : '',
+    }),
   );
   return true;
 }
@@ -799,12 +861,12 @@ async function addRulesFromText(text, verb = '添加') {
 async function addBatchRules() {
   const text = (els.batchRules && els.batchRules.value) || '';
   if (!text.trim()) {
-    setRulesFeedback('请输入规则，可用逗号或换行分隔多条。');
+    setRulesFeedback(t('请输入规则，可用逗号或换行分隔多条。'));
     els.batchRules.focus();
     return;
   }
   await runRulesMutation(async () => {
-    const ok = await addRulesFromText(text, '添加');
+    const ok = await addRulesFromText(text);
     if (ok) {
       els.batchRules.value = '';
       updateRulesHint();
@@ -829,13 +891,13 @@ async function setUnmatched(unmatched) {
     try {
       const res = await send({ type: 'SET_AUTO_UNMATCHED', unmatched });
       if (!res || !res.ok) {
-        toast((res && res.error) || '保存未匹配默认走向失败', true);
+        toast(localizeText(res && res.error) || t('保存未匹配默认走向失败'), true);
         await refresh();
         return;
       }
       if (res.state) state = res.state;
       await refresh();
-      toast(`未匹配域名默认改为「${describeUnmatched(unmatched)}」`);
+      toast(t('未匹配域名默认改为「{unmatched}」', { unmatched: describeUnmatched(unmatched) }));
     } catch (err) {
       toast(err.message, true);
       await refresh().catch(() => {});
@@ -855,7 +917,12 @@ async function moveRule(rule, fromAction, toAction) {
     try {
       await persistRules(next);
       setRulesFeedback('');
-      toast(`已将 ${rule} 移到${dest === 'direct' ? '直连' : '代理'}清单`);
+      toast(
+        t('已将 {rule} 移到{list}清单', {
+          rule,
+          list: dest === 'direct' ? t('直连') : t('代理'),
+        }),
+      );
     } catch (err) {
       setRulesFeedback(err.message);
     }
@@ -865,8 +932,11 @@ async function moveRule(rule, fromAction, toAction) {
 function deleteRule(rule, action) {
   if (!canStartRulesMutation()) return;
   confirmAction({
-    title: '删除自动模式规则',
-    message: `确定从「${action === 'direct' ? '直连' : '代理'}」清单删除「${rule}」吗？删除后该域名会按其它命中规则或未匹配默认走向处理。`,
+    title: t('删除自动模式规则'),
+    message: t('确定从「{list}」清单删除「{rule}」吗？删除后该域名会按其它命中规则或未匹配默认走向处理。', {
+      list: action === 'direct' ? t('直连') : t('代理'),
+      rule,
+    }),
     onConfirm: async () => {
       await runRulesMutation(async () => {
         const auto = autoSnapshot();
@@ -876,7 +946,7 @@ function deleteRule(rule, action) {
         try {
           await persistRules(next);
           setRulesFeedback('');
-          toast(`已删除规则「${rule}」`);
+          toast(t('已删除规则「{rule}」', { rule }));
         } catch (err) {
           setRulesFeedback(err.message);
         }
@@ -894,13 +964,17 @@ async function importRulesFile(file) {
   await runRulesMutation(async () => {
     try {
       if (file.size > AUTO_RULES_FILE_MAX_BYTES) {
-        setRulesFeedback(`文件「${file.name}」无法导入：文件过大（超过 1 MB），请确认选择的是新版自动模式清单文本。`);
+        setRulesFeedback(
+          t('文件「{file}」无法导入：文件过大（超过 1 MB），请确认选择的是新版自动模式清单文本。', {
+            file: file.name,
+          }),
+        );
         return;
       }
       const text = await file.text();
       const parsed = parseAutoRulesFile(text);
       if (!parsed.ok) {
-        setRulesFeedback(`文件「${file.name}」无法导入：${parsed.error}`);
+        setRulesFeedback(t('文件「{file}」无法导入：{error}', { file: file.name, error: localizeText(parsed.error) }));
         return;
       }
       const merged = mergeAutoRules(state && state.auto, parsed.auto);
@@ -912,12 +986,14 @@ async function importRulesFile(file) {
       }
       setRulesFeedback('');
       toast(
-        `已导入新版清单：新增 ${merged.added} 条${merged.moved ? `，移动 ${merged.moved} 条` : ''}${
-          merged.duplicates ? `，跳过重复 ${merged.duplicates} 条` : ''
-        }`,
+        t('已导入新版清单：新增 {added} 条{moved}{duplicates}', {
+          added: merged.added,
+          moved: merged.moved ? t('，移动 {count} 条', { count: merged.moved }) : '',
+          duplicates: merged.duplicates ? t('，跳过重复 {count} 条', { count: merged.duplicates }) : '',
+        }),
       );
     } catch (err) {
-      setRulesFeedback(`读取清单文件失败：${err.message}`);
+      setRulesFeedback(t('读取清单文件失败：{error}', { error: err.message }));
     } finally {
       if (els.ruleFileInput) els.ruleFileInput.value = '';
     }
@@ -937,7 +1013,12 @@ function exportRules() {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  toast(`已导出新版清单（直连 ${auto.direct.length} / 代理 ${auto.proxy.length}）`);
+  toast(
+    t('已导出新版清单（直连 {direct} / 代理 {proxy}）', {
+      direct: auto.direct.length,
+      proxy: auto.proxy.length,
+    }),
+  );
 }
 
 /* ---------------- 备份与恢复 ---------------- */
@@ -953,9 +1034,9 @@ function currentVersion() {
 
 function formatDateTime(ms) {
   const value = Number(ms);
-  if (!Number.isFinite(value) || value <= 0) return '未知';
+  if (!Number.isFinite(value) || value <= 0) return t('未知');
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '未知';
+  if (Number.isNaN(date.getTime())) return t('未知');
   const pad = (item) => String(item).padStart(2, '0');
   return (
     `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
@@ -967,30 +1048,32 @@ function formatFileSize(bytes) {
   const size = Number(bytes) || 0;
   if (size >= 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`;
   if (size >= 1024) return `${Math.round(size / 1024)} KB`;
-  return `${size} 字节`;
+  return t('{size} 字节', { size });
 }
 
 /** 备份来源版本与当前版本的关系（仅用于展示，真正的拦截在 backup.js / 后台）。 */
 function describeSourceVersion(version, current) {
-  if (!version) return current ? `未记录（当前 v${current}）` : '未记录';
+  if (!version) return current ? t('未记录（当前 v{version}）', { version: current }) : t('未记录');
   if (!current) return `v${version}`;
   const compared = compareVersions(version, current);
-  if (compared === 0) return `v${version} · 与当前一致`;
-  if (compared > 0) return `v${version} · 高于当前 v${current}（新增设置会被忽略）`;
-  return `v${version} · 低于当前 v${current}`;
+  if (compared === 0) return t('v{version} · 与当前一致', { version });
+  if (compared > 0) {
+    return t('v{version} · 高于当前 v{current}（新增设置会被忽略）', { version, current });
+  }
+  return t('v{version} · 低于当前 v{current}', { version, current });
 }
 
 function describeDataVersion(version, current) {
-  if (!version) return '未记录';
-  if (!current || version === current) return `v${version} · 与当前一致`;
-  if (version > current) return `v${version} · 高于当前 v${current}`;
-  return `v${version} · 低于当前 v${current}（不再兼容）`;
+  if (!version) return t('未记录');
+  if (!current || version === current) return t('v{version} · 与当前一致', { version });
+  if (version > current) return t('v{version} · 高于当前 v{current}', { version, current });
+  return t('v{version} · 低于当前 v{current}（不再兼容）', { version, current });
 }
 
 function describeChecksum(meta) {
-  if (meta.checksumOk === true) return '通过（SHA-256）';
-  if (meta.checksumOk === false) return '不一致（文件可能被修改或损坏）';
-  return '未记录（无法校验完整性）';
+  if (meta.checksumOk === true) return t('通过（SHA-256）');
+  if (meta.checksumOk === false) return t('不一致（文件可能被修改或损坏）');
+  return t('未记录（无法校验完整性）');
 }
 
 function renderBackup() {
@@ -1007,14 +1090,21 @@ function updateBackupExportHint() {
   const accounts = state.accounts || [];
   const authCount = accounts.filter((account) => account.username).length;
   const include = els.backupIncludeCredentials ? els.backupIncludeCredentials.checked : true;
-  const head =
-    `将导出「${modeById(state.mode).label}」模式、账户 ${accounts.length} 个（含凭据 ${authCount} 个）、` +
-    `站点绑定 ${(state.bindings || []).length} 条、自动模式清单（${describeAutoCounts(state.auto)}）。`;
+  const head = t(
+    '将导出「{mode}」模式、账户 {accounts} 个（含凭据 {auth} 个）、站点绑定 {bindings} 条、自动模式清单（{counts}）。',
+    {
+      mode: modeById(state.mode).label,
+      accounts: accounts.length,
+      auth: authCount,
+      bindings: (state.bindings || []).length,
+      counts: describeAutoCounts(state.auto),
+    },
+  );
   els.backupExportHint.textContent =
     head +
     (include
-      ? 'HTTP / HTTPS 账户的用户名与密码会以明文写入文件（SOCKS5 仅无认证，不含凭据）。'
-      : '不包含 HTTP / HTTPS 用户名与密码；需要认证的代理在导入后要重新填写凭据。');
+      ? t('HTTP / HTTPS 账户的用户名与密码会以明文写入文件（SOCKS5 仅无认证，不含凭据）。')
+      : t('不包含 HTTP / HTTPS 用户名与密码；需要认证的代理在导入后要重新填写凭据。'));
 }
 
 async function exportBackup() {
@@ -1024,7 +1114,7 @@ async function exportBackup() {
   try {
     const res = await send({ type: 'EXPORT_BACKUP', includeCredentials });
     if (!res || !res.ok) {
-      toast((res && res.error) || '导出备份失败', true);
+      toast(localizeText(res && res.error) || t('导出备份失败'), true);
       return;
     }
     const blob = new Blob([res.text], { type: 'application/json;charset=utf-8' });
@@ -1036,7 +1126,7 @@ async function exportBackup() {
     link.click();
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast(`已导出备份 ${res.filename}`);
+    toast(t('已导出备份 {filename}', { filename: res.filename }));
   } catch (err) {
     toast(err.message, true);
   }
@@ -1063,7 +1153,7 @@ function renderBackupWarnings(warnings) {
   els.backupWarningList.textContent = '';
   for (const warning of warnings || []) {
     const item = document.createElement('li');
-    item.textContent = warning.message;
+    item.textContent = localizeText(warning.message);
     els.backupWarningList.append(item);
   }
   els.backupWarnings.hidden = !(warnings && warnings.length);
@@ -1083,13 +1173,22 @@ function renderBackupPreview(pending) {
   }
   if (els.backupFactTime) els.backupFactTime.textContent = formatDateTime(meta.createdAt);
   if (els.backupFactContent) {
-    els.backupFactContent.textContent =
-      `账户 ${counts.accounts}（含凭据 ${counts.authAccounts}） · ` +
-      `站点绑定 ${counts.bindings} · 清单 直连 ${counts.directRules || 0} / 代理 ${counts.proxyRules || 0}`;
+    els.backupFactContent.textContent = t(
+      '账户 {accounts}（含凭据 {auth}） · 站点绑定 {bindings} · 清单 直连 {direct} / 代理 {proxy}',
+      {
+        accounts: counts.accounts,
+        auth: counts.authAccounts,
+        bindings: counts.bindings,
+        direct: counts.directRules || 0,
+        proxy: counts.proxyRules || 0,
+      },
+    );
   }
   if (els.backupFactResult) {
-    els.backupFactResult.textContent =
-      `${modeById(meta.mode).label}模式 · 默认账户 ${meta.defaultAccountName || '未设置'}`;
+    els.backupFactResult.textContent = t('{mode}模式 · 默认账户 {account}', {
+      mode: modeById(meta.mode).label,
+      account: meta.defaultAccountName || t('未设置'),
+    });
   }
   if (els.backupFactChecksum) els.backupFactChecksum.textContent = describeChecksum(meta);
   els.backupPreview.hidden = false;
@@ -1107,7 +1206,10 @@ async function loadBackupFile(file) {
   resetBackupSelection();
   if (file.size > BACKUP_MAX_BYTES) {
     showBackupError(
-      `文件「${file.name}」有 ${formatFileSize(file.size)}，超过备份文件上限（8 MB），可能不是配置备份。`,
+      t('文件「{file}」有 {size}，超过备份文件上限（8 MB），可能不是配置备份。', {
+        file: file.name,
+        size: formatFileSize(file.size),
+      }),
     );
     return;
   }
@@ -1116,14 +1218,14 @@ async function loadBackupFile(file) {
   try {
     text = await file.text();
   } catch (err) {
-    showBackupError(`读取文件失败：${err && err.message ? err.message : String(err)}`);
+    showBackupError(t('读取文件失败：{error}', { error: err && err.message ? err.message : String(err) }));
     return;
   }
 
   // 预检只用于展示：真正的版本校验在后台导入时再执行一次，避免 UI 校验被绕过。
   const parsed = await parseBackup(text, { currentExtensionVersion: currentVersion() });
   if (!parsed.ok) {
-    showBackupError(parsed.error);
+    showBackupError(localizeText(parsed.error));
     return;
   }
   pendingBackup = { fileName: file.name, text, meta: parsed.meta, warnings: parsed.warnings };
@@ -1132,23 +1234,31 @@ async function loadBackupFile(file) {
 
 function importBackup() {
   if (!pendingBackup) {
-    showBackupError('请先选择要导入的备份文件。');
+    showBackupError(t('请先选择要导入的备份文件。'));
     return;
   }
   const { fileName, text, meta } = pendingBackup;
   const counts = meta.counts;
   confirmAction({
-    title: '导入配置备份',
-    message:
-      `将用「${fileName}」覆盖本机当前配置：${modeById(meta.mode).label}模式、` +
-      `账户 ${counts.accounts} 个（含凭据 ${counts.authAccounts} 个）、站点绑定 ${counts.bindings} 条、` +
-      `清单 直连 ${counts.directRules || 0} / 代理 ${counts.proxyRules || 0} 条。覆盖前的配置会保存为快照，导入后可一键撤销。`,
-    confirmLabel: '覆盖导入',
+    title: t('导入配置备份'),
+    message: t(
+      '将用「{file}」覆盖本机当前配置：{mode}模式、账户 {accounts} 个（含凭据 {auth} 个）、站点绑定 {bindings} 条、清单 直连 {direct} / 代理 {proxy} 条。覆盖前的配置会保存为快照，导入后可一键撤销。',
+      {
+        file: fileName,
+        mode: modeById(meta.mode).label,
+        accounts: counts.accounts,
+        auth: counts.authAccounts,
+        bindings: counts.bindings,
+        direct: counts.directRules || 0,
+        proxy: counts.proxyRules || 0,
+      },
+    ),
+    confirmLabel: t('覆盖导入'),
     onConfirm: async () => {
       try {
         const res = await send({ type: 'IMPORT_BACKUP', text });
         if (!res || !res.ok) {
-          const message = (res && res.error) || '导入失败';
+          const message = localizeText(res && res.error) || t('导入失败');
           showBackupError(message);
           toast(message, true);
           return;
@@ -1157,18 +1267,26 @@ function importBackup() {
         editingAccountId = null;
         resetAccountForm();
         resetBackupSelection();
-        if (els.backupFileName) els.backupFileName.textContent = '尚未选择文件';
+        if (els.backupFileName) els.backupFileName.textContent = t('尚未选择文件');
         await refresh();
         await refreshSnapshot();
         if (res.applied === false) {
-          toast(`配置已导入，但代理设置未生效：${res.error || '未知原因'}`, true);
+          toast(
+            t('配置已导入，但代理设置未生效：{error}', {
+              error: localizeText(res.error) || t('未知原因'),
+            }),
+            true,
+          );
           return;
         }
         const applied = res.counts || counts;
         toast(
-          `已导入配置：账户 ${applied.accounts} · 绑定 ${applied.bindings} · 清单 直连 ${
-            applied.directRules || 0
-          } / 代理 ${applied.proxyRules || 0}`,
+          t('已导入配置：账户 {accounts} · 绑定 {bindings} · 清单 直连 {direct} / 代理 {proxy}', {
+            accounts: applied.accounts,
+            bindings: applied.bindings,
+            direct: applied.directRules || 0,
+            proxy: applied.proxyRules || 0,
+          }),
         );
       } catch (err) {
         toast(err.message, true);
@@ -1185,8 +1303,8 @@ async function refreshSnapshot() {
     if (!snapshot) {
       if (els.snapshotInfo) {
         els.snapshotInfo.textContent = res.problem
-          ? `上一次导入前的快照无法读取：${res.problem}`
-          : '还没有导入记录。导入配置前会自动保存一份当前配置快照。';
+          ? t('上一次导入前的快照无法读取：{problem}', { problem: localizeText(res.problem) })
+          : t('还没有导入记录。导入配置前会自动保存一份当前配置快照。');
       }
       if (els.restoreSnapshotBtn) els.restoreSnapshotBtn.disabled = true;
       return;
@@ -1200,11 +1318,18 @@ async function refreshSnapshot() {
       proxyRules: 0,
     };
     if (els.snapshotInfo) {
-      els.snapshotInfo.textContent =
-        `${formatDateTime(snapshot.createdAt)} · ${modeById(snapshot.mode).label}模式 · ` +
-        `账户 ${counts.accounts}（含凭据 ${counts.authAccounts}） · 站点绑定 ${counts.bindings} · 清单 直连 ${
-          counts.directRules || 0
-        } / 代理 ${counts.proxyRules || 0}`;
+      els.snapshotInfo.textContent = t(
+        '{time} · {mode}模式 · 账户 {accounts}（含凭据 {auth}） · 站点绑定 {bindings} · 清单 直连 {direct} / 代理 {proxy}',
+        {
+          time: formatDateTime(snapshot.createdAt),
+          mode: modeById(snapshot.mode).label,
+          accounts: counts.accounts,
+          auth: counts.authAccounts,
+          bindings: counts.bindings,
+          direct: counts.directRules || 0,
+          proxy: counts.proxyRules || 0,
+        },
+      );
     }
     if (els.restoreSnapshotBtn) els.restoreSnapshotBtn.disabled = false;
   } catch {
@@ -1214,14 +1339,14 @@ async function refreshSnapshot() {
 
 function restoreSnapshot() {
   confirmAction({
-    title: '撤销导入',
-    message: '将用「上一次导入前」的快照覆盖当前配置。快照只能使用一次，撤销后会清除。',
-    confirmLabel: '撤销导入',
+    title: t('撤销导入'),
+    message: t('将用「上一次导入前」的快照覆盖当前配置。快照只能使用一次，撤销后会清除。'),
+    confirmLabel: t('撤销导入'),
     onConfirm: async () => {
       try {
         const res = await send({ type: 'RESTORE_BACKUP_SNAPSHOT' });
         if (!res || !res.ok) {
-          toast((res && res.error) || '撤销导入失败', true);
+          toast(localizeText(res && res.error) || t('撤销导入失败'), true);
           return;
         }
         if (res.state) state = res.state;
@@ -1231,7 +1356,11 @@ function restoreSnapshot() {
         await refreshSnapshot();
         const ok = res.applied !== false;
         toast(
-          ok ? '已撤销导入，恢复为导入前的配置' : `已恢复配置，但代理设置未生效：${res.error || '未知原因'}`,
+          ok
+            ? t('已撤销导入，恢复为导入前的配置')
+            : t('已恢复配置，但代理设置未生效：{error}', {
+                error: localizeText(res.error) || t('未知原因'),
+              }),
           !ok,
         );
       } catch (err) {
@@ -1248,9 +1377,11 @@ function renderPac() {
   if (diagnostics.pacScript) {
     els.pacPreview.textContent = diagnostics.pacScript;
   } else if (diagnostics.pacError) {
-    els.pacPreview.textContent = `PAC 生成失败：${diagnostics.pacError}`;
+    els.pacPreview.textContent = t('PAC 生成失败：{error}', { error: diagnostics.pacError });
   } else {
-    els.pacPreview.textContent = '当前使用「直连」或「代理」且没有站点绑定，不需要 PAC 脚本。新增站点绑定后会自动切换到 PAC。';
+    els.pacPreview.textContent = t(
+      '当前使用「直连」或「代理」且没有站点绑定，不需要 PAC 脚本。新增站点绑定后会自动切换到 PAC。',
+    );
   }
 }
 
@@ -1273,7 +1404,7 @@ async function refresh() {
   try {
     const res = await send({ type: 'GET_STATE' });
     if (!res.ok) {
-      toast(res.error || '读取状态失败', true);
+      toast(localizeText(res.error) || t('读取状态失败'), true);
       return;
     }
     state = res.state;
@@ -1290,10 +1421,10 @@ async function setMode(mode) {
     if (res.state) state = res.state;
     await refresh();
     if (!res.ok) {
-      toast(res.error || '应用代理设置失败', true);
+      toast(localizeText(res.error) || t('应用代理设置失败'), true);
       return;
     }
-    toast(`已切换为「${modeById(mode).label}」模式`);
+    toast(t('已切换为「{mode}」模式', { mode: modeById(mode).label }));
   } catch (err) {
     toast(err.message, true);
   }
@@ -1305,11 +1436,11 @@ async function setDefaultAccount(accountId) {
     if (res.state) state = res.state;
     await refresh();
     if (!res.ok) {
-      toast(res.error || '设置默认账户失败', true);
+      toast(localizeText(res.error) || t('设置默认账户失败'), true);
       return;
     }
     const account = findAccount(state, accountId);
-    toast(`默认账户已设为「${account ? account.name : '账户'}」`);
+    toast(t('默认账户已设为「{account}」', { account: account ? account.name : t('账户') }));
   } catch (err) {
     toast(err.message, true);
   }
@@ -1328,19 +1459,19 @@ function syncAccountEditorState() {
   if (els.accountHint) {
     els.accountHint.hidden = !usesCredentials;
     els.accountHint.textContent = usesCredentials
-      ? '代理要求认证时才填写：HTTP / HTTPS 使用 Basic 认证；SOCKS5 不支持用户名 / 密码认证，仅能使用无认证代理。'
+      ? t('代理要求认证时才填写：HTTP / HTTPS 使用 Basic 认证；SOCKS5 不支持用户名 / 密码认证，仅能使用无认证代理。')
       : '';
   }
   const editing = Boolean(editingAccountId);
-  if (els.saveAccountBtn) els.saveAccountBtn.textContent = editing ? '保存修改' : '添加账户';
-  if (els.socks5SaveBtn) els.socks5SaveBtn.textContent = editing ? '保存修改' : '添加账户';
+  if (els.saveAccountBtn) els.saveAccountBtn.textContent = editing ? t('保存修改') : t('添加账户');
+  if (els.socks5SaveBtn) els.socks5SaveBtn.textContent = editing ? t('保存修改') : t('添加账户');
   if (els.cancelEditBtn) els.cancelEditBtn.hidden = !editing;
   if (els.socks5CancelBtn) els.socks5CancelBtn.hidden = !editing;
 }
 
 function resetAccountForm() {
   editingAccountId = null;
-  els.accountEditorTitle.textContent = '添加账户';
+  els.accountEditorTitle.textContent = t('添加账户');
   els.accountName.value = '';
   els.accountScheme.value = 'http';
   accountFormScheme = 'http';
@@ -1354,7 +1485,7 @@ function resetAccountForm() {
 
 function beginEditAccount(account) {
   editingAccountId = account.id;
-  els.accountEditorTitle.textContent = `编辑账户：${account.name}`;
+  els.accountEditorTitle.textContent = t('编辑账户：{name}', { name: account.name });
   els.accountName.value = account.name;
   els.accountScheme.value = account.scheme;
   accountFormScheme = account.scheme;
@@ -1374,7 +1505,7 @@ async function saveAccount() {
   const checked = validateProxy(candidate);
   if (!checked.ok) {
     hideToast();
-    showError(els.accountError, els.accountErrorText, checked.error);
+    showError(els.accountError, els.accountErrorText, localizeText(checked.error));
     return;
   }
   const usesCredentials = scheme !== 'socks5';
@@ -1396,14 +1527,19 @@ async function saveAccount() {
     const res = await send({ type: 'SET_ACCOUNT', account });
     if (!res || !res.ok) {
       hideToast();
-      showError(els.accountError, els.accountErrorText, (res && res.error) || '保存账户失败');
+      showError(
+        els.accountError,
+        els.accountErrorText,
+        localizeText(res && res.error) || t('保存账户失败'),
+      );
       await refresh().catch(() => {});
       return;
     }
     if (res.state) state = res.state;
     resetAccountForm();
     await refresh();
-    toast(editing ? `已保存账户「${account.name || '账户'}」` : `已添加账户「${account.name || '账户'}」`);
+    const accountName = account.name || t('账户');
+    toast(editing ? t('已保存账户「{name}」', { name: accountName }) : t('已添加账户「{name}」', { name: accountName }));
   } catch (err) {
     hideToast();
     showError(els.accountError, els.accountErrorText, err.message);
@@ -1415,27 +1551,29 @@ function deleteAccount(account) {
   const isOnlyAccount = (state.accounts || []).length === 1;
   let message;
   if (isDefault && isOnlyAccount) {
-    message = `确定删除「${account.name}」吗？它是唯一的代理账户，删除后所有流量将改为直连。`;
+    message = t('确定删除「{name}」吗？它是唯一的代理账户，删除后所有流量将改为直连。', { name: account.name });
   } else if (isDefault) {
-    message = `确定删除「${account.name}」吗？它当前是默认账户，删除后会自动把列表中的第一个账户设为默认账户。`;
+    message = t('确定删除「{name}」吗？它当前是默认账户，删除后会自动把列表中的第一个账户设为默认账户。', {
+      name: account.name,
+    });
   } else {
-    message = `确定删除「${account.name}」吗？使用它的站点绑定会回退到默认账户。`;
+    message = t('确定删除「{name}」吗？使用它的站点绑定会回退到默认账户。', { name: account.name });
   }
   confirmAction({
-    title: '删除代理账户',
+    title: t('删除代理账户'),
     message,
     onConfirm: async () => {
       try {
         const res = await send({ type: 'DELETE_ACCOUNT', accountId: account.id });
         if (!res || !res.ok) {
-          toast((res && res.error) || '删除账户失败', true);
+          toast(localizeText(res && res.error) || t('删除账户失败'), true);
           await refresh().catch(() => {});
           return;
         }
         if (res.state) state = res.state;
         if (editingAccountId === account.id) resetAccountForm();
         await refresh();
-        toast(`已删除账户「${account.name}」`);
+        toast(t('已删除账户「{name}」', { name: account.name }));
       } catch (err) {
         toast(err.message, true);
       }
@@ -1448,7 +1586,7 @@ async function addBinding() {
   const pattern = els.bindingPattern.value.trim();
   if (!pattern) {
     hideToast();
-    showError(els.bindingError, els.bindingErrorText, '请输入域名规则');
+    showError(els.bindingError, els.bindingErrorText, t('请输入域名规则'));
     return;
   }
   if (!isValidRuleText(pattern)) {
@@ -1456,7 +1594,7 @@ async function addBinding() {
     showError(
       els.bindingError,
       els.bindingErrorText,
-      '规则格式无法识别：支持域名、*.example.com、*keyword*、IPv4 CIDR 与精确 IPv6',
+      t('规则格式无法识别：支持域名、*.example.com、*keyword*、IPv4 CIDR 与精确 IPv6'),
     );
     return;
   }
@@ -1466,14 +1604,18 @@ async function addBinding() {
     const res = await send({ type: 'SET_BINDING', pattern, action, accountId });
     if (!res || !res.ok) {
       hideToast();
-      showError(els.bindingError, els.bindingErrorText, (res && res.error) || '添加绑定失败');
+      showError(
+        els.bindingError,
+        els.bindingErrorText,
+        localizeText(res && res.error) || t('添加绑定失败'),
+      );
       await refresh().catch(() => {});
       return;
     }
     if (res.state) state = res.state;
     els.bindingPattern.value = '';
     await refresh();
-    toast(`已保存站点绑定 ${res.pattern || normalizeRule(pattern)}`);
+    toast(t('已保存站点绑定 {pattern}', { pattern: res.pattern || normalizeRule(pattern) }));
   } catch (err) {
     hideToast();
     showError(els.bindingError, els.bindingErrorText, err.message);
@@ -1482,19 +1624,21 @@ async function addBinding() {
 
 function deleteBinding(binding) {
   confirmAction({
-    title: '删除站点绑定',
-    message: `确定删除「${binding.pattern}」的绑定吗？删除后这个站点会重新按全局模式处理。`,
+    title: t('删除站点绑定'),
+    message: t('确定删除「{pattern}」的绑定吗？删除后这个站点会重新按全局模式处理。', {
+      pattern: binding.pattern,
+    }),
     onConfirm: async () => {
       try {
         const res = await send({ type: 'DELETE_BINDING', pattern: binding.pattern });
         if (!res || !res.ok) {
-          toast((res && res.error) || '删除绑定失败', true);
+          toast(localizeText(res && res.error) || t('删除绑定失败'), true);
           await refresh().catch(() => {});
           return;
         }
         if (res.state) state = res.state;
         await refresh();
-        toast(`已删除绑定 ${binding.pattern}`);
+        toast(t('已删除绑定 {pattern}', { pattern: binding.pattern }));
       } catch (err) {
         toast(err.message, true);
       }
@@ -1515,27 +1659,29 @@ async function confirmResetAll() {
     await refresh();
     showView('accounts');
     if (!res.ok) {
-      toast(res.error || '恢复默认设置失败', true);
+      toast(localizeText(res.error) || t('恢复默认设置失败'), true);
       return;
     }
-    toast('已恢复默认设置');
+    toast(t('已恢复默认设置'));
   } catch (err) {
     toast(err.message, true);
   }
 }
 
 async function checkForUpdate() {
-  toast('正在检查更新…');
+  toast(t('正在检查更新…'));
   try {
     const res = await send({ type: 'CHECK_UPDATE' });
     if (!res || !res.ok) {
-      toast((res && res.error) || '检查更新失败', true);
+      toast(localizeText(res && res.error) || t('检查更新失败'), true);
       return;
     }
 
     if (res.hasUpdate) {
       els.updateOkIcon.hidden = true;
-      els.updateMessage.textContent = `发现新版本 v${res.latest}${res.releaseName ? `（${res.releaseName}）` : ''}`;
+      els.updateMessage.textContent = res.releaseName
+        ? t('发现新版本 v{latest}（{name}）', { latest: res.latest, name: res.releaseName })
+        : t('发现新版本 v{latest}', { latest: res.latest });
       els.updateNotes.textContent = String(res.notes || '').slice(0, 4000);
       els.updateNotesWrap.hidden = !res.notes;
       els.updateHint.hidden = false;
@@ -1543,7 +1689,7 @@ async function checkForUpdate() {
       els.updateReleaseBtn.hidden = false;
     } else {
       els.updateOkIcon.hidden = false;
-      els.updateMessage.textContent = `已是最新版本 v${res.current}`;
+      els.updateMessage.textContent = t('已是最新版本 v{version}', { version: res.current });
       els.updateNotesWrap.hidden = true;
       els.updateHint.hidden = true;
       els.updateReleaseBtn.hidden = true;
@@ -1583,7 +1729,7 @@ const actions = {
   },
   'clear-account-form': () => {
     resetAccountForm();
-    toast('表单已清空');
+    toast(t('表单已清空'));
   },
   'focus-binding': () => {
     els.bindingPattern.focus();
@@ -1609,6 +1755,13 @@ const actions = {
 };
 
 function bindEvents() {
+  if (els.languageSelect) {
+    els.languageSelect.value = getLocalePreference();
+    els.languageSelect.addEventListener('change', () => {
+      setLocalePreference(els.languageSelect.value);
+      window.location.reload();
+    });
+  }
   els.modeOptions.forEach((button) => {
     button.addEventListener('click', () => setMode(button.dataset.mode));
   });

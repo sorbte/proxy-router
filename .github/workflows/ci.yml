@@ -72,8 +72,14 @@ jobs:
             'src/lib/auth.js',
             'src/lib/autoRules.js',
             'src/lib/update.js',
+            'src/shared/i18n.js',
+            'src/shared/i18n-messages.js',
+            'src/shared/i18n-messages-app.js',
+            'src/shared/i18n-messages-static.js',
             'src/shared/ui.css',
             'src/shared/scrollbar.js',
+            '_locales/en/messages.json',
+            '_locales/zh_CN/messages.json',
           ];
           const missing = required.filter((file) => !fs.existsSync(path.join(out, file)));
           if (missing.length) throw new Error(`missing from the build: ${missing.join(', ')}`);

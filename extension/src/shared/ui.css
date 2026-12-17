@@ -1240,6 +1240,8 @@ body.desktop-popup .window.scroll-host > .overlay-scroll {
 
 .page-head__title {
   margin: 0;
+  flex-shrink: 0;
+  white-space: nowrap;
   font-family: var(--font-display);
   font-size: var(--text-xl);
   font-weight: 700;
@@ -1249,6 +1251,7 @@ body.desktop-popup .window.scroll-host > .overlay-scroll {
 
 .page-head__sub {
   margin: 0 0 2px;
+  min-width: 0;
   font-size: var(--text-xs);
   color: var(--color-muted);
 }

@@ -1,0 +1,8 @@
+{
+  "extensionName": {
+    "message": "Proxy Router"
+  },
+  "extensionDescription": {
+    "message": "Multi-account proxy router: Auto / Direct / Proxy modes, dual rule lists, site bindings, HTTP / HTTPS Basic auth and no-auth SOCKS5."
+  }
+}

@@ -87,7 +87,7 @@
       <div class="titlebar">
         <svg class="titlebar__icon" aria-hidden="true"><use href="#i-logo" /></svg>
         <span class="titlebar__title">Proxy Router — 设置</span>
-        <span class="titlebar__meta" id="version">v2.0.0</span>
+        <span class="titlebar__meta" id="version">v2.1.0</span>
       </div>
 
       <div class="menubar" aria-label="应用菜单">
@@ -311,7 +311,7 @@
                     </select>
                   </label>
                   <label class="field col-4">
-                    <span>代理账户</span>
+                    <span data-i18n-key="代理账户（单个）">代理账户</span>
                     <select id="bindingAccount" class="input"></select>
                   </label>
                   <div class="field col-2">
@@ -451,6 +451,26 @@
                 <span id="configErrorText"></span>
               </div>
             </div>
+
+            <fieldset class="group">
+              <legend class="group__legend">
+                界面语言
+                <span class="group__legend-note">自动跟随浏览器，或手动选择</span>
+              </legend>
+              <div class="group__body">
+                <div class="form-grid">
+                  <label class="field col-4">
+                    <span>语言</span>
+                    <select id="languageSelect" class="input" aria-label="界面语言">
+                      <option value="auto">自动（跟随浏览器）</option>
+                      <option value="zh-CN">简体中文</option>
+                      <option value="en">English</option>
+                    </select>
+                  </label>
+                </div>
+                <p class="hint">选择后立即重新加载界面；设置页与弹窗共用此语言，只保存在本机。</p>
+              </div>
+            </fieldset>
 
             <fieldset class="group">
               <legend class="group__legend">
@@ -619,7 +639,7 @@
       <div class="statusbar">
         <span class="statusbar__cell">当前：<strong id="statusMode">自动</strong></span>
         <span class="statusbar__cell statusbar__cell--grow" id="statusSummary">—</span>
-        <span class="statusbar__cell">v<span id="versionFooter">2.0.0</span> · Manifest V3</span>
+        <span class="statusbar__cell">v<span id="versionFooter">2.1.0</span> · Manifest V3</span>
       </div>
     </div>
 
@@ -666,7 +686,7 @@
             </svg>
             <div>
               <div class="dialog__brand-name">Proxy Router</div>
-              <div class="dialog__brand-meta" id="aboutVersion">v2.0.0 · Manifest V3 · Chrome / Edge 120+</div>
+              <div class="dialog__brand-meta" id="aboutVersion">v2.1.0 · Manifest V3 · Chrome / Edge 120+</div>
             </div>
           </div>
           <p class="dialog__text">智能代理切换扩展：全局三态、多代理账户、站点绑定分流、出口 IP 检测与配置备份迁移。</p>

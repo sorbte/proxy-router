@@ -4,6 +4,7 @@
  */
 import { matchAutoRule, matchBinding, normalizeAutoRules } from './pac.js';
 import { defaultAccountOf, findAccount } from './state.js';
+import { t } from '../shared/i18n.js';
 
 /** 没有可用代理账户时，任何「代理」意图都退化为直连。 */
 function proxyOrDirect(state, reason, extra = {}) {
@@ -87,26 +88,33 @@ export function effectiveModeId(state, host) {
 export function describeRoute(route) {
   if (!route || route.type === 'unknown') return '';
   const base =
-    route.type === 'direct' ? '直连' : `代理 · ${route.account ? route.account.name : '默认账户'}`;
+    route.type === 'direct'
+      ? t('直连')
+      : t('代理 · {account}', { account: route.account ? route.account.name : t('默认账户') });
   let why = '';
   switch (route.reason) {
     case 'binding':
-      why = `站点绑定 ${route.pattern}`;
+      why = t('站点绑定 {pattern}', { pattern: route.pattern });
       break;
     case 'auto-rule':
-      why = `自动模式 · ${route.action === 'direct' ? '直连规则' : '代理规则'} ${route.pattern}`;
+      why = t('自动模式 · {kind} {pattern}', {
+        kind: route.action === 'direct' ? t('直连规则') : t('代理规则'),
+        pattern: route.pattern,
+      });
       break;
     case 'auto-default':
-      why = `自动模式 · 未匹配（${route.unmatched === 'proxy' ? '默认代理' : '默认直连'}）`;
+      why = t('自动模式 · 未匹配（{fallback}）', {
+        fallback: route.unmatched === 'proxy' ? t('默认代理') : t('默认直连'),
+      });
       break;
     case 'no-account':
-      why = '没有可用的代理账户';
+      why = t('没有可用的代理账户');
       break;
     case 'global':
-      why = route.type === 'proxy' ? '全局代理' : '全局直连';
+      why = t(route.type === 'proxy' ? '全局代理' : '全局直连');
       break;
     default:
       why = '';
   }
-  return why ? `${base}（${why}）` : base;
+  return why ? t('{base}（{why}）', { base, why }) : base;
 }

@@ -10,7 +10,7 @@
 # Usage:
 #   scripts/install.sh                          # latest GitHub release
 #   scripts/install.sh --dir ./ProxyRouter        # custom stable folder
-#   scripts/install.sh --source ./proxy-router-extension-v2.0.0.zip
+#   scripts/install.sh --source ./proxy-router-extension-v2.1.0.zip
 #                                                # offline package; put SHA256SUMS.txt next to it
 #   scripts/install.sh --source https://...zip    # URL package; downloads sibling SHA256SUMS.txt
 #   scripts/install.sh --force                  # reinstall the same version

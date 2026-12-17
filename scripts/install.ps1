@@ -40,7 +40,7 @@
   .\install.ps1 -InstallDir '.\ProxyRouter'
 
 .EXAMPLE
-  .\install.ps1 -Source '.\proxy-router-extension-v2.0.0.zip'
+  .\install.ps1 -Source '.\proxy-router-extension-v2.1.0.zip'
 #>
 [CmdletBinding()]
 param(

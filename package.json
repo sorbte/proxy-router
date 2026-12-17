@@ -1,9 +1,9 @@
 {
   "name": "proxy-router",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
-  "description": "Chrome / Edge MV3 extension for multi-account proxy routing: auto / direct / proxy switching, per-site bindings, direct/proxy auto rules with configurable unmatched default, HTTP / HTTPS Basic auth and no-auth SOCKS5.",
+  "description": "Chrome / Edge MV3 extension for multi-account proxy routing: auto / direct / proxy switching, per-site bindings, dual auto rule lists, HTTP / HTTPS Basic auth, no-auth SOCKS5 and an English / Simplified Chinese UI.",
   "keywords": [
     "chrome-extension",
     "edge-extension",

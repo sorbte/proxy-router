@@ -4,7 +4,7 @@
 
 | Version | Supported |
 | --- | --- |
-| 2.0.x | Yes |
+| 2.1.x and 2.0.x | Yes |
 | 1.2.x and earlier | No |
 
 ## Reporting a vulnerability
@@ -40,6 +40,9 @@ the browser and version, reproduction steps, and the expected impact.
   credentials can be read outside the extension's own origin, if they are synced off the
   device, if SOCKS5 credentials persist or leave the extension, or if they are sent to a
   server other than the configured proxy.
+- The interface language preference is local-only: `proxyRouterLocale` in the extension
+  pages' `localStorage` and `proxyRouterUiLocale` in `chrome.storage.local` for localized
+  toolbar titles. It is not included in proxy state, backups or any network request.
 - Configuration backups are user-initiated. A backup file is created only when the user
   exports one, and it contains credentials only for HTTP / HTTPS accounts and only when the
   credentials option is enabled. Import accepts only v2 envelopes with payload version 3

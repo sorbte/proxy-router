@@ -11,6 +11,7 @@
  * 纯函数模块，不依赖 chrome.*，Node 单测可直接 import。
  * Chromium 要求 PAC 数据必须是纯 ASCII，因此所有规则/账户信息都会先规范化。
  */
+import { t } from '../shared/i18n.js';
 
 /** 协议 → PAC 返回值指令。Chromium 支持的 PAC 指令：PROXY / HTTPS / SOCKS / SOCKS4 / SOCKS5 / DIRECT。 */
 const PAC_DIRECTIVE_BY_SCHEME = {
@@ -523,24 +524,24 @@ export function validateProxy(proxy) {
   const p = proxy && typeof proxy === 'object' ? proxy : {};
   const scheme = typeof p.scheme === 'string' ? p.scheme.toLowerCase() : '';
   if (!Object.prototype.hasOwnProperty.call(PAC_DIRECTIVE_BY_SCHEME, scheme)) {
-    return { ok: false, error: '代理协议必须是 http / https / socks5 之一' };
+    return { ok: false, error: t('代理协议必须是 http / https / socks5 之一') };
   }
   const host = normalizeHost(p.host);
-  if (!host) return { ok: false, error: '代理服务器地址不能为空' };
-  if (host.length > 253) return { ok: false, error: '代理服务器地址过长' };
+  if (!host) return { ok: false, error: t('代理服务器地址不能为空') };
+  if (host.length > 253) return { ok: false, error: t('代理服务器地址过长') };
   if (host.includes(':')) {
-    if (!/^[0-9a-f:.]+$/.test(host)) return { ok: false, error: 'IPv6 地址格式不正确' };
+    if (!/^[0-9a-f:.]+$/.test(host)) return { ok: false, error: t('IPv6 地址格式不正确') };
   } else {
     if (!/^[a-z0-9._-]+$/i.test(host)) {
-      return { ok: false, error: '代理服务器地址只能包含字母、数字、点、连字符' };
+      return { ok: false, error: t('代理服务器地址只能包含字母、数字、点、连字符') };
     }
     if (!/[a-z0-9]/i.test(host) || host.split('.').some((label) => !label)) {
-      return { ok: false, error: '代理服务器地址格式不正确' };
+      return { ok: false, error: t('代理服务器地址格式不正确') };
     }
   }
   const rawPort = typeof p.port === 'string' && p.port.trim() !== '' ? Number(p.port) : p.port;
   if (!Number.isInteger(rawPort) || rawPort < 1 || rawPort > 65535) {
-    return { ok: false, error: '代理端口必须是 1-65535 之间的整数' };
+    return { ok: false, error: t('代理端口必须是 1-65535 之间的整数') };
   }
   return { ok: true, proxy: { scheme, host, port: rawPort } };
 }
@@ -674,7 +675,7 @@ export function fixedServersValue(proxy) {
 export function buildPacScript(config = {}) {
   const mode = ['auto', 'direct', 'proxy'].includes(config.mode) ? config.mode : 'auto';
   const accounts = Array.isArray(config.accounts) ? config.accounts.filter(Boolean) : [];
-  if (!accounts.length) throw new Error('没有可用的代理账户');
+  if (!accounts.length) throw new Error(t('没有可用的代理账户'));
 
   const accountMap = new Map();
   for (const account of accounts) {

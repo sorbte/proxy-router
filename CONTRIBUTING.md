@@ -25,14 +25,20 @@ that the packaged directory contains every runtime file.
 - ES modules and Node built-ins only; the extension itself has no runtime dependencies.
 - Keep `extension/src/lib/` free of `chrome.*` calls (except the small load/save helpers in
   `state.js`). Those modules are pure functions and easy to reason about.
-- The service worker is the only writer. New UI features talk to it through the message API
-  in `extension/src/background.js`; do not write `chrome.storage` or `chrome.proxy` from the
-  popup or the options page.
+- The service worker is the only writer of configuration state, `chrome.storage` and
+  `chrome.proxy`. New UI features talk to it through the message API in
+  `extension/src/background.js`; do not write `chrome.storage` or `chrome.proxy` from the
+  popup or the options page. (The interface language preference is the one allowed
+  `localStorage` entry, and its toolbar mirror is stored through `SET_UI_LOCALE`.)
 - Every write that can race with the service worker wake-up must go through the serial
   queue. Do not bypass `commit()` / `commitDraft()`.
 - Keep the PAC output pure ASCII. Non-ASCII rules must be normalized to Punycode or dropped,
   never emitted as-is.
-- New UI copy is Simplified Chinese, in the same tone as the existing strings.
+- UI copy is bilingual (English and Simplified Chinese). Keep Simplified Chinese as the
+  source string and add its English translation in `extension/src/shared/i18n-messages-*.js`
+  (or `extension/_locales/` for manifest strings). Use `t()` for dynamic strings and keep
+  both languages in sync; static HTML strings are matched by the normalized Chinese source
+  in `i18n-messages-static.js`.
 - Update `docs/DETAIL.md` and `CHANGELOG.md` when behavior, the message API or the storage
   schema changes.
 - Keep the extension version in `extension/manifest.json` and `package.json` in sync;

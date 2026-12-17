@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Proxy Router · 智能代理切换",
-  "version": "2.0.0",
-  "description": "一键切换 自动/直连/代理；自动模式支持直连/代理双清单与未匹配默认走向，支持站点绑定分流、HTTP / HTTPS 账户（Basic 认证）与无需认证的 SOCKS5 代理。",
+  "default_locale": "en",
+  "name": "__MSG_extensionName__",
+  "version": "2.1.0",
+  "description": "__MSG_extensionDescription__",
   "minimum_chrome_version": "120",
   "permissions": [
     "proxy",

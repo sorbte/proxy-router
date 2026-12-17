@@ -14,6 +14,7 @@
  * 覆盖当前清单里同一规则的旧归类，其余现有规则保留（合并）。
  */
 import { isValidRuleText, normalizeAutoRules, normalizeRule } from './pac.js';
+import { t } from '../shared/i18n.js';
 
 export const AUTO_RULES_FILE_VERSION = 2;
 export const AUTO_RULES_HEADER = '# Proxy Router auto rules v2';
@@ -44,14 +45,18 @@ export function formatAutoRulesFile(autoInput) {
  */
 export function parseAutoRulesFile(source) {
   if (typeof source !== 'string') {
-    return { ok: false, code: 'invalid-type', error: '清单文件内容不是文本。' };
+    return { ok: false, code: 'invalid-type', error: t('清单文件内容不是文本。') };
   }
   const byteLength =
     typeof TextEncoder === 'function'
       ? new TextEncoder().encode(source).length
       : source.length * 3;
   if (source.length > AUTO_RULES_FILE_MAX_BYTES || byteLength > AUTO_RULES_FILE_MAX_BYTES) {
-    return { ok: false, code: 'too-large', error: '清单文件过大（超过 1 MB），请确认选择的是新版自动模式清单文本。' };
+    return {
+      ok: false,
+      code: 'too-large',
+      error: t('清单文件过大（超过 1 MB），请确认选择的是新版自动模式清单文本。'),
+    };
   }
   const lines = source.replace(/^\uFEFF/, '').split(/\r?\n/);
   let headerSeen = false;
@@ -71,8 +76,9 @@ export function parseAutoRulesFile(source) {
         return {
           ok: false,
           code: 'legacy-format',
-          error:
+          error: t(
             '这不是新版（v2）自动模式清单文件：缺少文件头「# Proxy Router auto rules v2」。旧版纯文本清单不再兼容，请重新导出或按新版 [direct] / [proxy] 分段创建。',
+          ),
         };
       }
       headerSeen = true;
@@ -87,7 +93,10 @@ export function parseAutoRulesFile(source) {
         return {
           ok: false,
           code: 'invalid-section',
-          error: `第 ${lineNo} 行的分段「[${sectionMatch[1]}]」无法识别；只支持 [direct] 与 [proxy]。`,
+          error: t('第 {line} 行的分段「[{section}]」无法识别；只支持 [direct] 与 [proxy]。', {
+            line: lineNo,
+            section: sectionMatch[1],
+          }),
         };
       }
       section = name;
@@ -98,7 +107,9 @@ export function parseAutoRulesFile(source) {
       return {
         ok: false,
         code: 'rule-outside-section',
-        error: `第 ${lineNo} 行的规则不在任何分段内；请放在 [direct] 或 [proxy] 之后。`,
+        error: t('第 {line} 行的规则不在任何分段内；请放在 [direct] 或 [proxy] 之后。', {
+          line: lineNo,
+        }),
       };
     }
     const rule = normalizeRule(raw);
@@ -106,7 +117,10 @@ export function parseAutoRulesFile(source) {
       return {
         ok: false,
         code: 'invalid-rule',
-        error: `第 ${lineNo} 行的规则「${raw.slice(0, 80)}」无法识别；支持域名、通配符、IPv4 CIDR 与精确 IPv6。`,
+        error: t('第 {line} 行的规则「{rule}」无法识别；支持域名、通配符、IPv4 CIDR 与精确 IPv6。', {
+          line: lineNo,
+          rule: raw.slice(0, 80),
+        }),
       };
     }
     if (section === 'direct') {
@@ -124,14 +138,14 @@ export function parseAutoRulesFile(source) {
     return {
       ok: false,
       code: 'empty',
-      error: '清单文件为空；需要「# Proxy Router auto rules v2」文件头以及 [direct] / [proxy] 分段。',
+      error: t('清单文件为空；需要「# Proxy Router auto rules v2」文件头以及 [direct] / [proxy] 分段。'),
     };
   }
   if (!seenSections.size) {
     return {
       ok: false,
       code: 'missing-section',
-      error: '清单文件缺少 [direct] / [proxy] 分段；旧版纯文本清单不再兼容。',
+      error: t('清单文件缺少 [direct] / [proxy] 分段；旧版纯文本清单不再兼容。'),
     };
   }
   const conflicts = direct.filter((rule) => proxySet.has(rule));
@@ -139,7 +153,10 @@ export function parseAutoRulesFile(source) {
     return {
       ok: false,
       code: 'duplicate-conflict',
-      error: `规则 ${conflicts.slice(0, 3).join('、')}${conflicts.length > 3 ? ' 等' : ''} 同时出现在 [direct] 与 [proxy]；同一规则只能在一个清单。`,
+      error: t('规则 {rules}{more} 同时出现在 [direct] 与 [proxy]；同一规则只能在一个清单。', {
+        rules: conflicts.slice(0, 3).join(t('、')),
+        more: conflicts.length > 3 ? t(' 等') : '',
+      }),
     };
   }
   return {
