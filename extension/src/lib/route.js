@@ -1,15 +1,15 @@
 /**
- * 解析某个域名最终会走哪条路由（站点绑定 > 全局模式 > 自动清单兜底）。
+ * 解析某个域名最终会走哪条路由（站点绑定 > 全局模式 > 自动模式双清单 / 未匹配默认）。
  * 纯函数，不依赖 chrome.*，background / popup / 单测共用。
  */
-import { isLocalHostName, matchBinding, matchWhitelist } from './pac.js';
+import { matchAutoRule, matchBinding, normalizeAutoRules } from './pac.js';
 import { defaultAccountOf, findAccount } from './state.js';
 
 /** 没有可用代理账户时，任何「代理」意图都退化为直连。 */
-function proxyOrDirect(state, reason) {
+function proxyOrDirect(state, reason, extra = {}) {
   const account = defaultAccountOf(state);
-  if (!account) return { type: 'direct', reason: 'no-account' };
-  return { type: 'proxy', reason, account };
+  if (!account) return { type: 'direct', reason: 'no-account', ...extra };
+  return { type: 'proxy', reason, account, ...extra };
 }
 
 /**
@@ -17,8 +17,10 @@ function proxyOrDirect(state, reason) {
  * @param {string} host 目标域名（不含端口）
  * @returns {{
  *   type: 'direct'|'proxy'|'unknown',
- *   reason: 'local'|'binding'|'global'|'auto-list'|'auto-default'|'no-account'|'empty',
+ *   reason: 'binding'|'global'|'auto-rule'|'auto-default'|'no-account'|'empty',
  *   pattern?: string,
+ *   action?: 'direct'|'proxy',
+ *   unmatched?: 'direct'|'proxy',
  *   account?: object,
  *   binding?: object,
  * }}
@@ -32,11 +34,6 @@ export function resolveRoute(state, host) {
     .replace(/\.$/, '');
   if (!normalized || !state) return { type: 'unknown', reason: 'empty' };
 
-  const bypassLocal = !(state.auto && state.auto.bypassLocal === false);
-  if (bypassLocal && isLocalHostName(normalized)) {
-    return { type: 'direct', reason: 'local' };
-  }
-
   const binding = matchBinding(normalized, state.bindings || []);
   if (binding) {
     if (binding.action === 'direct') {
@@ -46,16 +43,24 @@ export function resolveRoute(state, host) {
       binding.accountId === 'default'
         ? defaultAccountOf(state)
         : findAccount(state, binding.accountId) || defaultAccountOf(state);
-    if (!account) return { type: 'direct', reason: 'no-account', binding };
+    if (!account) return { type: 'direct', reason: 'no-account', pattern: binding.pattern, binding };
     return { type: 'proxy', reason: 'binding', pattern: binding.pattern, account, binding };
   }
 
   if (state.mode === 'direct') return { type: 'direct', reason: 'global' };
   if (state.mode === 'proxy') return proxyOrDirect(state, 'global');
-  if (matchWhitelist(normalized, state.whitelist || [])) {
-    return proxyOrDirect(state, 'auto-list');
+  if (state.mode === 'auto') {
+    const auto = normalizeAutoRules(state.auto || {});
+    const matched = matchAutoRule(normalized, auto);
+    if (matched) {
+      const extra = { pattern: matched.pattern, action: matched.action };
+      if (matched.action === 'direct') return { type: 'direct', reason: 'auto-rule', ...extra };
+      return proxyOrDirect(state, 'auto-rule', extra);
+    }
+    if (auto.unmatched === 'proxy') return proxyOrDirect(state, 'auto-default', { unmatched: 'proxy' });
+    return { type: 'direct', reason: 'auto-default', unmatched: 'direct' };
   }
-  return { type: 'direct', reason: 'auto-default' };
+  return { type: 'direct', reason: 'auto-default', unmatched: 'direct' };
 }
 
 /**
@@ -85,17 +90,14 @@ export function describeRoute(route) {
     route.type === 'direct' ? '直连' : `代理 · ${route.account ? route.account.name : '默认账户'}`;
   let why = '';
   switch (route.reason) {
-    case 'local':
-      why = '本地/内网地址';
-      break;
     case 'binding':
       why = `站点绑定 ${route.pattern}`;
       break;
-    case 'auto-list':
-      why = '自动清单命中';
+    case 'auto-rule':
+      why = `自动模式 · ${route.action === 'direct' ? '直连规则' : '代理规则'} ${route.pattern}`;
       break;
     case 'auto-default':
-      why = '自动模式 · 未命中清单';
+      why = `自动模式 · 未匹配（${route.unmatched === 'proxy' ? '默认代理' : '默认直连'}）`;
       break;
     case 'no-account':
       why = '没有可用的代理账户';

@@ -87,7 +87,7 @@
       <div class="titlebar">
         <svg class="titlebar__icon" aria-hidden="true"><use href="#i-logo" /></svg>
         <span class="titlebar__title">Proxy Router — 设置</span>
-        <span class="titlebar__meta" id="version">v1.2.0</span>
+        <span class="titlebar__meta" id="version">v2.0.0</span>
       </div>
 
       <div class="menubar" aria-label="应用菜单">
@@ -161,7 +161,8 @@
             </a>
           </nav>
           <p class="nav__note">
-            站点绑定优先于全局模式；更具体的域名优先。<br />
+            站点绑定优先于自动清单；越具体的规则越优先。<br />
+            localhost 等本地项默认在直连清单，可自由编辑。<br />
             凭据只保存在本机，不会上传；仅在导出备份时写入你选择的文件。
           </p>
         </aside>
@@ -230,11 +231,11 @@
                     <span>端口</span>
                     <input id="accountPort" class="input mono-num" type="text" inputmode="numeric" autocomplete="off" placeholder="3128" />
                   </label>
-                  <label class="field col-4">
+                  <label class="field col-4" id="accountUsernameField">
                     <span>用户名（可选）</span>
                     <input id="accountUsername" class="input" type="text" autocomplete="off" spellcheck="false" placeholder="proxy username" />
                   </label>
-                  <div class="field col-8">
+                  <div class="field col-8" id="accountPasswordField">
                     <span>密码（可选）</span>
                     <div class="field-inline">
                       <input id="accountPassword" class="input" type="password" autocomplete="new-password" placeholder="proxy password" />
@@ -243,7 +244,18 @@
                     </div>
                   </div>
                 </div>
-                <p class="hint">代理要求认证时才填写；HTTP / HTTPS 使用 Basic 认证，SOCKS5 使用用户名密码认证。</p>
+                <div class="socks5-notice" id="socks5Notice" role="note" hidden>
+                  <strong>SOCKS5 仅支持无需认证的代理</strong>
+                  <span>Chromium / Edge 的 SOCKS5 握手只提供“无认证”，浏览器不支持 SOCKS5 用户名 / 密码认证。此协议下不显示，也不会保存或发送用户名和密码。</span>
+                </div>
+                <div class="socks5-actions" id="socks5Actions" hidden>
+                  <p class="hint">如果代理要求账号密码认证，请改用 HTTP / HTTPS 代理。</p>
+                  <div class="row">
+                    <button type="button" class="btn" id="socks5CancelBtn" hidden>取消编辑</button>
+                    <button type="button" class="btn btn--primary" id="socks5SaveBtn">添加账户</button>
+                  </div>
+                </div>
+                <p class="hint" id="accountHint">代理要求认证时才填写：HTTP / HTTPS 使用 Basic 认证；SOCKS5 不支持用户名 / 密码认证，仅能使用无认证代理。</p>
                 <div class="alert" id="accountError" hidden role="alert">
                   <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
                   <div><span id="accountErrorText"></span></div>
@@ -323,72 +335,100 @@
           <section class="options-view" data-view="rules" hidden>
             <div class="page-head">
               <h1 class="page-head__title">自动模式清单</h1>
-              <p class="page-head__sub">命中规则的站点走默认账户，其余直连；站点绑定优先于本清单</p>
+              <p class="page-head__sub">站点绑定优先；清单内越具体越优先；未匹配按下方默认走向</p>
               <span class="spacer"></span>
               <button type="button" class="btn btn--sm" data-action="refresh">刷新</button>
-              <span class="chip"><strong id="ruleCount">0</strong>&nbsp;条规则</span>
+              <span class="chip"><strong id="ruleCount">直连 0 / 代理 0</strong></span>
             </div>
 
-            <fieldset class="group">
+            <fieldset class="group auto-default-group">
               <legend class="group__legend">
-                清单规则
-                <span class="group__legend-note">一行一条，越具体的规则越优先</span>
+                未匹配域名
+                <span class="group__legend-note">没有命中下面任一清单时</span>
+              </legend>
+              <div class="group__body auto-default-body">
+                <div class="auto-seg" role="radiogroup" aria-label="未匹配域名默认走向">
+                  <button type="button" class="auto-seg__btn" data-auto-unmatched="direct" role="radio" aria-checked="true">直连</button>
+                  <button type="button" class="auto-seg__btn" data-auto-unmatched="proxy" role="radio" aria-checked="false">代理 · 默认账户</button>
+                </div>
+                <p class="auto-default-note" id="autoUnmatchedNote">未命中任何规则的域名直接连接，不经过代理。</p>
+                <span class="auto-default-badge" id="autoUnmatchedBadge">当前：未匹配 → 直连</span>
+              </div>
+            </fieldset>
+
+            <div class="auto-columns">
+              <fieldset class="group auto-list-group">
+                <legend class="group__legend">
+                  直连清单
+                  <span class="group__legend-note">命中后 DIRECT · <strong id="directRuleCount">0</strong> 条</span>
+                </legend>
+                <div class="group__body">
+                  <div class="rule-list-scroll">
+                    <div class="auto-list hide-native-scrollbar" id="directRulesList" role="list" aria-label="直连清单"></div>
+                  </div>
+                  <p class="auto-empty-note hint" id="directRulesEmpty" hidden>直连清单为空：没有直连规则时，按其它命中规则或未匹配默认走向处理。</p>
+                </div>
+              </fieldset>
+
+              <fieldset class="group auto-list-group">
+                <legend class="group__legend">
+                  代理清单
+                  <span class="group__legend-note">命中后走默认账户 · <strong id="proxyRuleCount">0</strong> 条</span>
+                </legend>
+                <div class="group__body">
+                  <div class="rule-list-scroll">
+                    <div class="auto-list hide-native-scrollbar" id="proxyRulesList" role="list" aria-label="代理清单"></div>
+                  </div>
+                  <p class="auto-empty-note hint" id="proxyRulesEmpty" hidden>代理清单为空：没有代理规则时，按其它命中规则或未匹配默认走向处理。</p>
+                  <p class="auto-mini-note">代理规则始终使用<strong>默认账户</strong>；需要指定其它账户请用「站点绑定」。</p>
+                  <p class="auto-mini-note">具体度示例：<strong>login.example.com</strong> 的直连规则优先于 <strong>example.com</strong> 的代理规则；规则完全并列时直连优先。</p>
+                </div>
+              </fieldset>
+            </div>
+
+            <fieldset class="group auto-add-group">
+              <legend class="group__legend">
+                添加规则
+                <span class="group__legend-note">同类重复自动跳过；已在另一清单时自动移动</span>
               </legend>
               <div class="group__body">
-                <div class="list-scroll"><div class="list hide-native-scrollbar" id="rulesList"></div></div>
-                <div class="empty-state" id="rulesEmpty" hidden>
-                  <svg class="empty-state__icon" aria-hidden="true"><use href="#i-rules" /></svg>
-                  <h2 class="empty-state__title">清单为空</h2>
-                  <p class="empty-state__text">
-                    「自动」模式下，没有命中规则的站点会直连。可以用下方输入框批量添加，或从 .txt / .csv 文件导入已有清单。
-                  </p>
-                  <div class="empty-state__actions">
-                    <button type="button" class="btn btn--primary" data-action="focus-rules">批量添加规则</button>
-                    <button type="button" class="btn" data-action="import-rules">从文件导入</button>
-                  </div>
-                </div>
-                <p class="hint">
-                  支持 <span class="inline-code">example.com</span>（根域及子域）、
-                  <span class="inline-code">*.example.com</span>（仅子域）、
-                  <span class="inline-code">*keyword*</span>（通配符）；更具体的规则优先，站点绑定优先于本清单。
-                </p>
-
-                <div class="row">
+                <div class="auto-add-row">
                   <input
                     id="batchRules"
                     class="input grow"
                     type="text"
                     spellcheck="false"
-                    placeholder="批量添加：用逗号分隔，例如 example.com, *.google.com"
+                    placeholder="批量添加：api.example.com, 192.168.0.0/16, [::1]"
                   />
+                  <div class="auto-seg auto-seg--target" role="radiogroup" aria-label="添加到清单">
+                    <button type="button" class="auto-seg__btn" data-auto-target="direct" role="radio" aria-checked="false">直连</button>
+                    <button type="button" class="auto-seg__btn" data-auto-target="proxy" role="radio" aria-checked="true">代理</button>
+                  </div>
                   <button type="button" class="btn btn--primary" id="addRulesBtn">添加规则</button>
                   <button type="button" class="btn" data-action="import-rules">导入…</button>
                   <button type="button" class="btn" id="exportRulesBtn" data-action="export-rules">导出…</button>
                 </div>
-                <p class="hint" id="rulesHint">将添加 0 条；跳过 0 条重复。</p>
+                <p class="hint" id="rulesHint">将向「代理」清单添加 0 条；同一规则只能在一个清单，已在另一清单时会移动。</p>
 
                 <div class="form-feedback" id="rulesFeedback" hidden>
                   <div class="alert" id="rulesError" hidden role="alert">
                     <svg class="icon" aria-hidden="true"><use href="#i-alert" /></svg>
                     <div>
-                      <span class="alert__title">没有新增规则</span>
+                      <span class="alert__title">无法导入或添加规则</span>
                       <span id="rulesErrorText"></span>
                     </div>
                   </div>
                 </div>
 
-                <input id="ruleFileInput" type="file" accept=".txt,.csv,text/plain,text/csv" hidden />
+                <input id="ruleFileInput" type="file" accept=".txt,text/plain" hidden />
               </div>
             </fieldset>
 
-            <fieldset class="group">
+            <fieldset class="group auto-format-group">
               <legend class="group__legend">导入与导出</legend>
-              <div class="group__body">
+              <div class="group__body auto-format-body">
                 <p class="hint">
-                  <strong>导入</strong>：支持 .txt / .csv（UTF-8），一行一条或逗号分隔；与现有清单合并并自动排重。
-                </p>
-                <p class="hint">
-                  <strong>导出</strong>：纯文本一行一条，可直接用于备份、迁移；排重忽略大小写与末尾的点。
+                  <strong>新版清单文件（仅 .txt）</strong>：使用 <span class="inline-code"># Proxy Router auto rules v2</span> 文件头，并用 <span class="inline-code">[direct]</span> / <span class="inline-code">[proxy]</span> 分段；导入时合并到两个清单并保留现有其它规则。旧版纯文本清单 <strong>不再兼容、会直接拒绝</strong>。
                 </p>
               </div>
             </fieldset>
@@ -421,7 +461,7 @@
                 <div class="mode-cards" role="radiogroup" aria-label="全局代理模式">
                   <button type="button" class="mode-card mode-option" data-mode="auto" role="radio" aria-checked="true">
                     <span class="mode-card__title">自动</span>
-                    <span class="mode-card__desc">清单内域名走默认账户，其余直连</span>
+                    <span class="mode-card__desc">双清单分流；未匹配可设直连 / 代理</span>
                   </button>
                   <button type="button" class="mode-card mode-option" data-mode="direct" role="radio" aria-checked="false">
                     <span class="mode-card__title">直连</span>
@@ -437,23 +477,20 @@
                   <div class="status-item"><span class="status-item__label">生效状态</span><span class="status-item__value" id="currentStatus">—</span></div>
                   <div class="status-item"><span class="status-item__label">默认账户</span><span class="status-item__value" id="currentProxy">—</span></div>
                 </div>
+                <p class="auto-general-hint" id="autoGeneralSummary">当前自动模式：—</p>
               </div>
             </fieldset>
 
             <fieldset class="group">
               <legend class="group__legend">
-                高级
-                <span class="group__legend-note">修改前请确认理解生效范围</span>
+                PAC 与本地规则
+                <span class="group__legend-note">本地直连已迁入自动清单</span>
               </legend>
               <div class="group__body">
-                <label class="check">
-                  <input type="checkbox" id="bypassLocal" checked />
-                  <span class="check__box" aria-hidden="true"></span>
-                  <span>本地 / 内网地址始终直连（localhost、127.0.0.1、10.x、192.168.x、172.16–31.x 等）</span>
-                </label>
+                <p class="auto-removed-note">原「本地 / 内网地址始终直连」开关已移除。<strong>localhost、私有网段等默认放在自动模式的直连清单</strong>中，可在「自动模式清单」里编辑、移动或删除；全局「直连 / 代理」模式不再有隐藏的本地例外。</p>
                 <div class="divider"></div>
                 <details class="pac-details" open>
-                  <summary>查看当前 PAC 脚本（站点绑定优先，按域名逐条判断）</summary>
+                  <summary>查看当前 PAC 脚本（站点绑定优先，清单按具体度优先）</summary>
                   <div class="pac-code-wrap"><pre class="pac-code hide-native-scrollbar" id="pacPreview">当前使用「直连」或「代理」且没有站点绑定，不需要 PAC 脚本。</pre></div>
                 </details>
                 <div class="divider"></div>
@@ -477,7 +514,7 @@
             <fieldset class="group">
               <legend class="group__legend">
                 导出备份
-                <span class="group__legend-note">账户、站点绑定、清单、全局模式与高级选项</span>
+                <span class="group__legend-note">账户、站点绑定、自动模式双清单与全局模式</span>
               </legend>
               <div class="group__body">
                 <div class="status-grid">
@@ -490,18 +527,18 @@
                     <span class="status-item__value" id="backupBindingCount">0</span>
                   </div>
                   <div class="status-item">
-                    <span class="status-item__label">清单规则</span>
+                    <span class="status-item__label">自动模式清单</span>
                     <span class="status-item__value" id="backupRuleCount">0</span>
                   </div>
                 </div>
                 <label class="check">
                   <input type="checkbox" id="backupIncludeCredentials" checked />
                   <span class="check__box" aria-hidden="true"></span>
-                  <span>包含账户用户名与密码（迁移到新电脑需要勾选；文件内是明文，请妥善保管）</span>
+                  <span>包含 HTTP / HTTPS 账户的用户名与密码（SOCKS5 仅无认证，不含凭据；文件内是明文，请妥善保管）</span>
                 </label>
                 <p class="hint" id="backupExportHint">—</p>
                 <div class="row row--between">
-                  <p class="hint">导出为 UTF-8 JSON 文件，可用于备份、迁移与排错。</p>
+                  <p class="hint">导出为 UTF-8 JSON（v2 备份格式）；旧版备份与当前版本互不兼容。</p>
                   <button type="button" class="btn btn--primary" id="exportBackupBtn">导出备份文件…</button>
                 </div>
               </div>
@@ -554,8 +591,8 @@
                 </div>
                 <div class="row row--between">
                   <div class="hint-stack">
-                    <p class="hint">导入前校验格式版本、数据版本与扩展版本，不匹配会拒绝并说明原因。</p>
-                    <p class="hint">通过后覆盖账户、站点绑定、清单与全局模式，并先保存可撤销快照。</p>
+                    <p class="hint">仅接受新版 v2 备份格式与 v3 数据版本；旧版备份不再兼容，会直接拒绝并说明原因。</p>
+                    <p class="hint">通过后覆盖账户、站点绑定、自动模式双清单与全局模式，并先保存可撤销快照。</p>
                   </div>
                   <button type="button" class="btn btn--primary" id="importBackupBtn" disabled>导入并覆盖</button>
                 </div>
@@ -582,7 +619,7 @@
       <div class="statusbar">
         <span class="statusbar__cell">当前：<strong id="statusMode">自动</strong></span>
         <span class="statusbar__cell statusbar__cell--grow" id="statusSummary">—</span>
-        <span class="statusbar__cell">v<span id="versionFooter">1.2.0</span> · Manifest V3</span>
+        <span class="statusbar__cell">v<span id="versionFooter">2.0.0</span> · Manifest V3</span>
       </div>
     </div>
 
@@ -603,10 +640,11 @@
       <div class="window dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-help-title">
         <div class="titlebar"><span class="titlebar__title" id="dialog-help-title">使用说明</span></div>
         <div class="dialog__body">
-          <p class="dialog__text"><strong>全局模式</strong>：没有站点绑定的流量按「自动 / 直连 / 代理」处理；自动模式只让清单内域名走默认账户，其余直连。</p>
+          <p class="dialog__text"><strong>全局模式</strong>：没有站点绑定的流量按「自动 / 直连 / 代理」处理；自动模式按直连 / 代理双清单分流，未匹配默认可设为直连或代理。</p>
           <p class="dialog__text"><strong>站点绑定</strong>：优先于全局模式，绑定根域即覆盖全部子域，更具体的域名优先。</p>
-          <p class="dialog__text"><strong>清单与检测</strong>：自动模式清单支持导入 / 导出 / 批量添加与逐条删除；popup 中可按当前页面实际链路检测出口 IP。</p>
-          <p class="dialog__text"><strong>备份与恢复</strong>：把全部账户、站点绑定、清单与全局模式导出成一个 JSON 文件，在另一台电脑导入即可还原。导入前会校验文件格式版本、数据版本与扩展版本；不匹配时拒绝导入并说明原因，通过校验则先保存一份可撤销快照再覆盖。</p>
+          <p class="dialog__text"><strong>清单与检测</strong>：自动模式支持直连 / 代理双清单、未匹配默认选择、批量添加（域名、通配符、IPv4 CIDR、精确 IPv6）与逐条移动 / 删除；popup 中可按当前页面实际链路检测出口 IP。清单文件仅接受新版 v2 .txt（[direct] / [proxy] 分段），旧版纯文本不再兼容。</p>
+          <p class="dialog__text"><strong>代理认证</strong>：HTTP / HTTPS 支持 Basic 用户名 / 密码；Chromium 的 SOCKS5 不支持用户名 / 密码认证，SOCKS5 账户仅能使用无需认证的代理。</p>
+          <p class="dialog__text"><strong>备份与恢复</strong>：把全部账户、站点绑定、双清单与全局模式导出成一个 JSON 文件，在另一台电脑导入即可还原。备份只接受新版 v2 格式与 v3 数据版本；旧版备份不再兼容，会拒绝并说明原因。通过校验则先保存一份可撤销快照再覆盖。</p>
           <div class="dialog__actions"><button type="button" class="btn btn--primary" data-dialog-close>关闭</button></div>
         </div>
       </div>
@@ -628,7 +666,7 @@
             </svg>
             <div>
               <div class="dialog__brand-name">Proxy Router</div>
-              <div class="dialog__brand-meta" id="aboutVersion">v1.2.0 · Manifest V3 · Chrome / Edge 120+</div>
+              <div class="dialog__brand-meta" id="aboutVersion">v2.0.0 · Manifest V3 · Chrome / Edge 120+</div>
             </div>
           </div>
           <p class="dialog__text">智能代理切换扩展：全局三态、多代理账户、站点绑定分流、出口 IP 检测与配置备份迁移。</p>

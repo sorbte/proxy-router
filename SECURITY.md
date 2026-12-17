@@ -4,7 +4,8 @@
 
 | Version | Supported |
 | --- | --- |
-| 1.2.x | Yes |
+| 2.0.x | Yes |
+| 1.2.x and earlier | No |
 
 ## Reporting a vulnerability
 
@@ -20,18 +21,33 @@ the browser and version, reproduction steps, and the expected impact.
 - **Traffic routing is the security boundary.** A bug that silently sends traffic around
   the intended proxy — a PAC matching error, a binding that is ignored, a saved
   configuration that is overwritten by a stale wake-up — is security-relevant, not
-  cosmetic.
+  cosmetic. Global Proxy must not silently bypass loopback or private addresses, and Auto
+  / Direct exceptions must come only from the visible site bindings or the editable direct
+  list and unmatched fallback.
 - The extension requests `webRequest` and `webRequestAuthProvider` to answer proxy
-  authentication challenges. Anything that lets it read, store, modify or transmit page
-  content, or that leaks proxy credentials to a page or a third party, is in scope.
-- Proxy credentials are stored in plain text in `chrome.storage.local` by design; the
-  trade-off is documented. A report is in scope if the credentials can be read outside the
-  extension's own origin, if they are synced off the device, or if they are sent to a
+  authentication challenges and to observe main-frame request start/completion/errors for
+  same-route retries. Anything that lets it read, store, modify or transmit page content,
+  or that leaks proxy credentials to a page or a third party, is in scope.
+- To fill Chromium's session proxy-auth cache for browser-level requests, the service
+  worker sends one `GET` to the reserved, non-public host `proxy-auth-warmup.invalid`
+  through the configured proxy when the effective route uses an account with a username.
+  It carries no browsing or account data. A report is in scope if this request bypasses
+  the configured proxy, reaches an unintended host with credentials, or is sent for a
+  direct route or an account without a username.
+- HTTP / HTTPS proxy credentials are stored in plain text in `chrome.storage.local` by
+  design; the trade-off is documented. SOCKS5 accounts must never store, display, export
+  or send credentials (Chromium supports no-auth SOCKS5 only). A report is in scope if any
+  credentials can be read outside the extension's own origin, if they are synced off the
+  device, if SOCKS5 credentials persist or leave the extension, or if they are sent to a
   server other than the configured proxy.
 - Configuration backups are user-initiated. A backup file is created only when the user
-  exports one, and it contains credentials only when the credentials option is enabled. A
-  report is in scope if a backup can be created or transmitted without the user asking, or if
-  it contains anything beyond the configuration shown in the export preview.
+  exports one, and it contains credentials only for HTTP / HTTPS accounts and only when the
+  credentials option is enabled. Import accepts only v2 envelopes with payload version 3
+  and rejects older or newer formats fail-closed; legacy backups and rules files are never
+  migrated on import. A report is in scope if a backup can be created or transmitted
+  without the user asking, if an old/crafted structural payload is silently migrated or
+  imported, or if a file contains anything beyond the configuration shown in the export
+  preview.
 - The exit IP check contacts public IP-echo services and only receives the requesting IP.
   A report is in scope if it sends anything beyond that, or runs without the user asking.
 - The test proxy server under `server/` is a real proxy. The installer refuses to run

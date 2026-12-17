@@ -5,10 +5,24 @@
  */
 import { PROTOCOLS } from '../lib/constants.js';
 import { BACKUP_MAX_BYTES, parseBackup } from '../lib/backup.js';
-import { normalizeRule, normalizeWhitelist, validateProxy } from '../lib/pac.js';
 import {
+  AUTO_RULES_FILE_MAX_BYTES,
+  formatAutoRulesFile,
+  mergeAutoRules,
+  parseAutoRulesFile,
+} from '../lib/autoRules.js';
+import {
+  isValidRuleText,
+  normalizeAutoRules,
+  normalizeRule,
+  parseIpv4Cidr,
+  validateProxy,
+} from '../lib/pac.js';
+import {
+  describeAutoCounts,
   describeAccount,
   describeProxy,
+  describeUnmatched,
   escapeHtml,
   levelOfControlText,
   modeById,
@@ -42,6 +56,13 @@ const els = {
   accountPort: $('accountPort'),
   accountUsername: $('accountUsername'),
   accountPassword: $('accountPassword'),
+  accountUsernameField: $('accountUsernameField'),
+  accountPasswordField: $('accountPasswordField'),
+  socks5Notice: $('socks5Notice'),
+  socks5Actions: $('socks5Actions'),
+  socks5SaveBtn: $('socks5SaveBtn'),
+  socks5CancelBtn: $('socks5CancelBtn'),
+  accountHint: $('accountHint'),
   saveAccountBtn: $('saveAccountBtn'),
   accountError: $('accountError'),
   accountErrorText: $('accountErrorText'),
@@ -57,8 +78,16 @@ const els = {
   bindingErrorText: $('bindingErrorText'),
 
   ruleCount: $('ruleCount'),
-  rulesList: $('rulesList'),
-  rulesEmpty: $('rulesEmpty'),
+  directRuleCount: $('directRuleCount'),
+  proxyRuleCount: $('proxyRuleCount'),
+  directRulesList: $('directRulesList'),
+  proxyRulesList: $('proxyRulesList'),
+  directRulesEmpty: $('directRulesEmpty'),
+  proxyRulesEmpty: $('proxyRulesEmpty'),
+  autoUnmatchedNote: $('autoUnmatchedNote'),
+  autoUnmatchedBadge: $('autoUnmatchedBadge'),
+  unmatchedButtons: Array.from(document.querySelectorAll('[data-auto-unmatched]')),
+  targetButtons: Array.from(document.querySelectorAll('[data-auto-target]')),
   batchRules: $('batchRules'),
   addRulesBtn: $('addRulesBtn'),
   exportRulesBtn: $('exportRulesBtn'),
@@ -98,7 +127,7 @@ const els = {
   currentStatus: $('currentStatus'),
   currentProxy: $('currentProxy'),
   configStatusChip: $('configStatusChip'),
-  bypassLocal: $('bypassLocal'),
+  autoGeneralSummary: $('autoGeneralSummary'),
   pacPreview: $('pacPreview'),
   resetBtn: $('resetBtn'),
   aboutVersion: $('aboutVersion'),
@@ -114,6 +143,7 @@ const els = {
 let state = null;
 let diagnostics = {};
 let editingAccountId = null;
+let accountFormScheme = 'http';
 /** 已选择并预检通过的备份：{ fileName, text, meta, warnings } */
 let pendingBackup = null;
 let toastTimer = null;
@@ -125,7 +155,7 @@ function bindOverlayScrollbars() {
   const split = document.querySelector('.window__body--split');
   if (content && split) overlayScrollbars.push(attachOverlayScrollbar(content, split));
 
-  for (const id of ['accountList', 'bindingList', 'rulesList']) {
+  for (const id of ['accountList', 'bindingList', 'directRulesList', 'proxyRulesList']) {
     const list = document.getElementById(id);
     if (list && list.parentElement) {
       overlayScrollbars.push(attachOverlayScrollbar(list, list.parentElement));
@@ -348,6 +378,11 @@ function renderStatus() {
     els.configStatusChip.dataset.level = level;
   }
   if (els.statusMode) els.statusMode.textContent = modeLabel;
+  if (els.autoGeneralSummary) {
+    els.autoGeneralSummary.textContent = `当前自动模式：${describeAutoCounts(state.auto)} · 未匹配 ${describeUnmatched(
+      state.auto && state.auto.unmatched,
+    )} · 站点绑定 ${(state.bindings || []).length}`;
+  }
 
   els.modeOptions.forEach((btn) => {
     btn.setAttribute('aria-checked', String(btn.dataset.mode === state.mode));
@@ -375,12 +410,13 @@ function renderStatus() {
   const counts = {
     accounts: (state.accounts || []).length,
     bindings: (state.bindings || []).length,
-    rules: (state.whitelist || []).length,
   };
   if (els.statusSummary) {
     els.statusSummary.textContent = `默认账户：${
       defaultAccount ? defaultAccount.name : '未设置'
-    } · 账户 ${counts.accounts} · 绑定 ${counts.bindings} · 清单 ${counts.rules}`;
+    } · 账户 ${counts.accounts} · 绑定 ${counts.bindings} · ${describeAutoCounts(state.auto)} · 未匹配：${describeUnmatched(
+      state.auto && state.auto.unmatched,
+    )}`;
   }
 }
 
@@ -437,7 +473,11 @@ function renderAccounts() {
     title.append(schemeChip);
     const meta = document.createElement('div');
     meta.className = 'list-meta';
-    meta.textContent = `${account.host}:${account.port}` + (account.username ? ` · 认证用户：${account.username}` : '');
+    if (account.scheme === 'socks5') {
+      meta.textContent = `${account.host}:${account.port} · 仅无认证（协议不支持用户名 / 密码）`;
+    } else {
+      meta.textContent = `${account.host}:${account.port}` + (account.username ? ` · 认证用户：${account.username}` : '');
+    }
     main.append(title, meta);
 
     const actions = document.createElement('div');
@@ -530,22 +570,51 @@ function renderBindings() {
 
 /* ---------------- 自动模式清单 ---------------- */
 
-function isValidRuleText(value) {
-  if (!value || /\s/.test(value)) return false;
-  if (value === '*') return true;
-  return (
-    /^[a-z0-9*:][a-z0-9*.:-]*$/i.test(value) &&
-    (value.includes('.') || value.includes('*') || value.includes(':'))
-  );
-}
+/** 批量添加的目标清单；默认添到代理清单。 */
+let ruleTarget = 'proxy';
+/** 规则写操作串行锁：避免第一次保存尚未返回时第二次仍用旧 state 整表覆盖。 */
+let rulesBusy = false;
 
-function ruleType(rule) {
+function ruleTypeLabel(rule) {
   if (rule === '*') return '全部域名';
+  if (rule.includes('/')) return parseIpv4Cidr(rule) ? 'CIDR' : 'IPv4 CIDR';
+  if (rule.includes(':')) return '精确地址';
   if (rule.startsWith('*.')) return '仅子域';
   if (rule.includes('*')) return '通配符';
   return '根域及子域';
 }
 
+function autoSnapshot() {
+  return normalizeAutoRules(state && state.auto ? state.auto : {});
+}
+
+/** 规则写操作的前置检查：state 首次加载完成前、或已有保存进行中时拒绝新操作。 */
+function canStartRulesMutation() {
+  if (!state) {
+    toast('设置尚未加载完成，请稍候再试', true);
+    return false;
+  }
+  if (rulesBusy) {
+    toast('正在保存清单，请稍候…', true);
+    return false;
+  }
+  return true;
+}
+
+async function runRulesMutation(task) {
+  if (!canStartRulesMutation()) return undefined;
+  rulesBusy = true;
+  try {
+    return await task();
+  } finally {
+    rulesBusy = false;
+  }
+}
+
+/**
+ * 解析批量输入的一行/多行规则。existing 只传“目标清单”的现有规则；
+ * 另一清单中已有的规则会按“移动”处理，不算重复。
+ */
 function parseRuleInput(text, existingRules) {
   const existing = new Set((existingRules || []).map((rule) => rule.toLowerCase()));
   const seen = new Set();
@@ -557,15 +626,9 @@ function parseRuleInput(text, existingRules) {
     .split(/[\n,，;；]+/)
     .forEach((part) => {
       const raw = part.trim();
-      if (!raw || raw.startsWith('#')) return;
+      if (!raw || raw.startsWith('#') || raw.startsWith('//')) return;
       const rule = normalizeRule(raw);
-      if (!rule) {
-        invalid += 1;
-        if (invalidItems.length < 3) invalidItems.push(raw);
-        return;
-      }
-      if (rule === 'rule' || rule === 'type') return;
-      if (!isValidRuleText(rule)) {
+      if (!rule || !isValidRuleText(raw)) {
         invalid += 1;
         if (invalidItems.length < 3) invalidItems.push(raw);
         return;
@@ -580,11 +643,6 @@ function parseRuleInput(text, existingRules) {
   return { accepted, duplicates, invalid, invalidItems };
 }
 
-function visibleRules() {
-  const rules = state && Array.isArray(state.whitelist) ? state.whitelist : [];
-  return normalizeWhitelist(rules.join('\n'));
-}
-
 function setRulesFeedback(detail) {
   const hasDetail = Boolean(detail);
   if (hasDetail) hideToast();
@@ -593,145 +651,293 @@ function setRulesFeedback(detail) {
   if (els.rulesErrorText) els.rulesErrorText.textContent = hasDetail ? detail : '';
 }
 
+function createAutoRuleRow(rule, action, index) {
+  const row = document.createElement('div');
+  row.className = 'auto-rule-row';
+  row.dataset.rule = rule;
+  row.dataset.action = action;
+  const num = document.createElement('span');
+  num.className = 'auto-rule-row__index';
+  num.textContent = String(index + 1).padStart(2, '0');
+  const value = document.createElement('span');
+  value.className = 'auto-rule-row__value';
+  value.textContent = rule;
+  value.title = rule;
+  const kind = document.createElement('span');
+  kind.className = 'auto-kind';
+  kind.textContent = ruleTypeLabel(rule);
+  const actions = document.createElement('div');
+  actions.className = 'auto-rule-row__actions';
+  const other = action === 'direct' ? 'proxy' : 'direct';
+  const move = makeButton(action === 'direct' ? '移到代理' : '移到直连', 'auto-mini-btn', () =>
+    moveRule(rule, action, other),
+  );
+  move.title = `将 ${rule} 移到${other === 'direct' ? '直连' : '代理'}清单`;
+  const del = makeButton('删除', 'auto-mini-btn auto-mini-btn--danger', () => deleteRule(rule, action));
+  del.title = '从清单删除';
+  actions.append(move, del);
+  row.append(num, value, kind, actions);
+  return row;
+}
+
+function renderRuleList(container, emptyEl, rules, action) {
+  if (!container) return;
+  container.textContent = '';
+  container.hidden = rules.length === 0;
+  if (emptyEl) emptyEl.hidden = rules.length > 0;
+  rules.forEach((rule, index) => container.append(createAutoRuleRow(rule, action, index)));
+}
+
 function renderRules() {
-  if (!els.rulesList) return;
-  const rules = visibleRules();
-  els.ruleCount.textContent = String(rules.length);
-  els.rulesList.textContent = '';
-  if (els.rulesEmpty) els.rulesEmpty.hidden = rules.length > 0;
-  els.rulesList.hidden = rules.length === 0;
-  if (els.exportRulesBtn) els.exportRulesBtn.disabled = rules.length === 0;
-  rules.forEach((rule, index) => {
-    const row = document.createElement('div');
-    row.className = 'rule-row';
-    row.dataset.rule = rule;
-    const num = document.createElement('span');
-    num.className = 'rule-row__index';
-    num.textContent = String(index + 1).padStart(2, '0');
-    const value = document.createElement('span');
-    value.className = 'rule-row__value';
-    value.textContent = rule;
-    const chip = document.createElement('span');
-    chip.className = 'chip';
-    chip.textContent = ruleType(rule);
-    const meta = document.createElement('span');
-    meta.className = 'rule-row__meta';
-    meta.textContent = rule.includes('*') ? '通配匹配整个 host' : '命中后走默认账户';
-    const actions = document.createElement('div');
-    actions.className = 'rule-row__actions';
-    actions.append(makeButton('删除', 'btn btn--sm btn--danger', () => deleteRule(rule)));
-    row.append(num, value, chip, meta, actions);
-    els.rulesList.append(row);
+  if (!els.directRulesList || !els.proxyRulesList) return;
+  const auto = autoSnapshot();
+  if (els.ruleCount) els.ruleCount.textContent = describeAutoCounts(auto);
+  if (els.directRuleCount) els.directRuleCount.textContent = String(auto.direct.length);
+  if (els.proxyRuleCount) els.proxyRuleCount.textContent = String(auto.proxy.length);
+  els.unmatchedButtons.forEach((btn) => {
+    btn.setAttribute('aria-checked', String(btn.dataset.autoUnmatched === auto.unmatched));
   });
+  els.targetButtons.forEach((btn) => {
+    btn.setAttribute('aria-checked', String(btn.dataset.autoTarget === ruleTarget));
+  });
+  if (els.autoUnmatchedNote) {
+    const account = defaultAccountOf(state);
+    els.autoUnmatchedNote.textContent =
+      auto.unmatched === 'proxy'
+        ? `未命中任何规则的域名走默认账户：${account ? account.name : '默认账户'}。`
+        : '未命中任何规则的域名直接连接，不经过代理。';
+  }
+  if (els.autoUnmatchedBadge) {
+    els.autoUnmatchedBadge.textContent =
+      auto.unmatched === 'proxy'
+        ? `当前：未匹配 → 代理${defaultAccountOf(state) ? ' · ' + defaultAccountOf(state).name : ''}`
+        : '当前：未匹配 → 直连';
+  }
+  renderRuleList(els.directRulesList, els.directRulesEmpty, auto.direct, 'direct');
+  renderRuleList(els.proxyRulesList, els.proxyRulesEmpty, auto.proxy, 'proxy');
   updateRulesHint();
 }
 
 function updateRulesHint() {
   if (!els.rulesHint) return;
-  const text = els.batchRules.value || '';
+  const text = (els.batchRules && els.batchRules.value) || '';
+  const auto = autoSnapshot();
+  const targetLabel = ruleTarget === 'direct' ? '直连' : '代理';
   if (!text.trim()) {
-    els.rulesHint.textContent = '将添加 0 条；跳过 0 条重复。';
+    els.rulesHint.textContent = `将向「${targetLabel}」清单添加 0 条；同一规则只能在一个清单，已在另一清单时会移动。`;
     return;
   }
-  const result = parseRuleInput(text, visibleRules());
+  const other = ruleTarget === 'direct' ? 'proxy' : 'direct';
+  const result = parseRuleInput(text, auto[ruleTarget]);
+  const moveCount = result.accepted.filter((rule) => auto[other].includes(rule)).length;
+  const addCount = result.accepted.length - moveCount;
+  const moveText = moveCount
+    ? `，从${other === 'direct' ? '直连' : '代理'}清单移动 ${moveCount} 条`
+    : '';
   const invalidText = result.invalid
     ? `，${result.invalid} 条无法识别${result.invalidItems.length ? `（${result.invalidItems.join('、')}）` : ''}`
     : '';
-  els.rulesHint.textContent = `将添加 ${result.accepted.length} 条；跳过 ${result.duplicates} 条重复${invalidText}。`;
+  els.rulesHint.textContent = `将向「${targetLabel}」清单添加 ${addCount} 条${moveText}；跳过 ${result.duplicates} 条重复${invalidText}。`;
 }
 
-async function persistRules(rules) {
-  const res = await send({ type: 'SET_WHITELIST', whitelist: rules });
-  if (res && res.state) state = res.state;
-  if (!res.ok) throw new Error(res.error || '保存清单失败');
+async function persistRules(autoInput) {
+  const auto = normalizeAutoRules(autoInput);
+  let res;
+  try {
+    res = await send({
+      type: 'SET_AUTO_RULES',
+      auto: { direct: auto.direct, proxy: auto.proxy },
+    });
+  } catch (err) {
+    await refresh().catch(() => {});
+    throw err;
+  }
+  if (!res || !res.ok) {
+    await refresh().catch(() => {});
+    throw new Error((res && res.error) || '保存自动模式清单失败');
+  }
+  if (res.state) state = res.state;
   await refresh();
 }
 
 async function addRulesFromText(text, verb = '添加') {
-  const existing = visibleRules();
-  const result = parseRuleInput(text, existing);
+  const auto = autoSnapshot();
+  const target = ruleTarget;
+  const other = target === 'direct' ? 'proxy' : 'direct';
+  const result = parseRuleInput(text, auto[target]);
   if (!result.accepted.length) {
     const detail = result.invalid
-      ? `无法识别 ${result.invalid} 条规则：支持 example.com、*.example.com、*keyword*，且不能包含空格。`
-      : `输入的 ${result.duplicates} 条规则均已在清单中，没有重复添加。`;
+      ? `无法识别 ${result.invalid} 条规则：支持域名、*.example.com、*keyword*、IPv4 CIDR 与精确 IPv6。`
+      : `输入的 ${result.duplicates} 条规则已在目标清单中，没有新增。`;
     setRulesFeedback(detail);
     return false;
   }
+  const moveCount = result.accepted.filter((rule) => auto[other].includes(rule)).length;
+  const addCount = result.accepted.length - moveCount;
+  const next = { unmatched: auto.unmatched, direct: [...auto.direct], proxy: [...auto.proxy] };
+  const movedSet = new Set(result.accepted);
+  next[other] = next[other].filter((rule) => !movedSet.has(rule));
+  for (const rule of result.accepted) {
+    if (!next[target].includes(rule)) next[target].push(rule);
+  }
   try {
-    await persistRules([...existing, ...result.accepted]);
+    await persistRules(next);
   } catch (err) {
     setRulesFeedback(err.message);
     return false;
   }
   setRulesFeedback('');
   const skipped = result.duplicates + result.invalid;
-  toast(`已${verb} ${result.accepted.length} 条规则${skipped ? `，跳过 ${skipped} 条重复 / 无效` : ''}`);
+  toast(
+    `已${verb} ${addCount} 条到「${target === 'direct' ? '直连' : '代理'}」清单${
+      moveCount ? `，移动 ${moveCount} 条` : ''
+    }${skipped ? `，跳过 ${skipped} 条重复 / 无效` : ''}`,
+  );
   return true;
 }
 
 async function addBatchRules() {
-  const text = els.batchRules.value || '';
+  const text = (els.batchRules && els.batchRules.value) || '';
   if (!text.trim()) {
     setRulesFeedback('请输入规则，可用逗号或换行分隔多条。');
     els.batchRules.focus();
     return;
   }
-  const ok = await addRulesFromText(text, '添加');
-  if (ok) {
-    els.batchRules.value = '';
-    updateRulesHint();
-  }
+  await runRulesMutation(async () => {
+    const ok = await addRulesFromText(text, '添加');
+    if (ok) {
+      els.batchRules.value = '';
+      updateRulesHint();
+    }
+  });
   els.batchRules.focus();
+}
+
+function setRuleTarget(target) {
+  ruleTarget = target === 'direct' ? 'direct' : 'proxy';
+  els.targetButtons.forEach((btn) => {
+    btn.setAttribute('aria-checked', String(btn.dataset.autoTarget === ruleTarget));
+  });
+  updateRulesHint();
+}
+
+async function setUnmatched(unmatched) {
+  if (!canStartRulesMutation()) return;
+  const auto = autoSnapshot();
+  if (auto.unmatched === unmatched) return;
+  await runRulesMutation(async () => {
+    try {
+      const res = await send({ type: 'SET_AUTO_UNMATCHED', unmatched });
+      if (!res || !res.ok) {
+        toast((res && res.error) || '保存未匹配默认走向失败', true);
+        await refresh();
+        return;
+      }
+      if (res.state) state = res.state;
+      await refresh();
+      toast(`未匹配域名默认改为「${describeUnmatched(unmatched)}」`);
+    } catch (err) {
+      toast(err.message, true);
+      await refresh().catch(() => {});
+    }
+  });
+}
+
+async function moveRule(rule, fromAction, toAction) {
+  if (!canStartRulesMutation()) return;
+  await runRulesMutation(async () => {
+    const auto = autoSnapshot();
+    const source = fromAction === 'direct' ? 'direct' : 'proxy';
+    const dest = toAction === 'direct' ? 'direct' : 'proxy';
+    const next = { unmatched: auto.unmatched, direct: [...auto.direct], proxy: [...auto.proxy] };
+    next[source] = next[source].filter((item) => item !== rule);
+    if (!next[dest].includes(rule)) next[dest].push(rule);
+    try {
+      await persistRules(next);
+      setRulesFeedback('');
+      toast(`已将 ${rule} 移到${dest === 'direct' ? '直连' : '代理'}清单`);
+    } catch (err) {
+      setRulesFeedback(err.message);
+    }
+  });
+}
+
+function deleteRule(rule, action) {
+  if (!canStartRulesMutation()) return;
+  confirmAction({
+    title: '删除自动模式规则',
+    message: `确定从「${action === 'direct' ? '直连' : '代理'}」清单删除「${rule}」吗？删除后该域名会按其它命中规则或未匹配默认走向处理。`,
+    onConfirm: async () => {
+      await runRulesMutation(async () => {
+        const auto = autoSnapshot();
+        const next = { unmatched: auto.unmatched, direct: [...auto.direct], proxy: [...auto.proxy] };
+        const list = action === 'direct' ? 'direct' : 'proxy';
+        next[list] = next[list].filter((item) => item !== rule);
+        try {
+          await persistRules(next);
+          setRulesFeedback('');
+          toast(`已删除规则「${rule}」`);
+        } catch (err) {
+          setRulesFeedback(err.message);
+        }
+      });
+    },
+  });
 }
 
 async function importRulesFile(file) {
   if (!file) return;
-  try {
-    const text = await file.text();
-    const ok = await addRulesFromText(text, '导入');
-    if (!ok) {
-      setRulesFeedback(`文件「${file.name}」中没有可新增的有效规则。`);
-    }
-  } catch (err) {
-    setRulesFeedback(`读取文件失败：${err.message}`);
-  } finally {
+  if (!canStartRulesMutation()) {
     if (els.ruleFileInput) els.ruleFileInput.value = '';
+    return;
   }
+  await runRulesMutation(async () => {
+    try {
+      if (file.size > AUTO_RULES_FILE_MAX_BYTES) {
+        setRulesFeedback(`文件「${file.name}」无法导入：文件过大（超过 1 MB），请确认选择的是新版自动模式清单文本。`);
+        return;
+      }
+      const text = await file.text();
+      const parsed = parseAutoRulesFile(text);
+      if (!parsed.ok) {
+        setRulesFeedback(`文件「${file.name}」无法导入：${parsed.error}`);
+        return;
+      }
+      const merged = mergeAutoRules(state && state.auto, parsed.auto);
+      try {
+        await persistRules(merged.auto);
+      } catch (err) {
+        setRulesFeedback(err.message);
+        return;
+      }
+      setRulesFeedback('');
+      toast(
+        `已导入新版清单：新增 ${merged.added} 条${merged.moved ? `，移动 ${merged.moved} 条` : ''}${
+          merged.duplicates ? `，跳过重复 ${merged.duplicates} 条` : ''
+        }`,
+      );
+    } catch (err) {
+      setRulesFeedback(`读取清单文件失败：${err.message}`);
+    } finally {
+      if (els.ruleFileInput) els.ruleFileInput.value = '';
+    }
+  });
 }
 
 function exportRules() {
-  const rules = visibleRules();
-  if (!rules.length) {
-    toast('清单为空，没有可导出的规则', true);
-    return;
-  }
-  const content = `${rules.join('\n')}\n`;
+  if (!canStartRulesMutation()) return;
+  const auto = autoSnapshot();
+  const content = formatAutoRulesFile(auto);
   const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'proxy-router-auto-rules.txt';
+  link.download = 'proxy-router-auto-rules-v2.txt';
   document.body.appendChild(link);
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  toast(`已导出 ${rules.length} 条规则到 proxy-router-auto-rules.txt`);
-}
-
-function deleteRule(rule) {
-  confirmAction({
-    title: '删除规则',
-    message: `确定从自动模式清单删除「${rule}」吗？删除后该站点将按全局模式处理。`,
-    onConfirm: async () => {
-      try {
-        await persistRules(visibleRules().filter((item) => item !== rule));
-        setRulesFeedback('');
-        toast(`已删除规则「${rule}」`);
-      } catch (err) {
-        toast(err.message, true);
-      }
-    },
-  });
+  toast(`已导出新版清单（直连 ${auto.direct.length} / 代理 ${auto.proxy.length}）`);
 }
 
 /* ---------------- 备份与恢复 ---------------- */
@@ -771,14 +977,14 @@ function describeSourceVersion(version, current) {
   const compared = compareVersions(version, current);
   if (compared === 0) return `v${version} · 与当前一致`;
   if (compared > 0) return `v${version} · 高于当前 v${current}（新增设置会被忽略）`;
-  return `v${version} · 低于当前 v${current}（自动迁移）`;
+  return `v${version} · 低于当前 v${current}`;
 }
 
 function describeDataVersion(version, current) {
   if (!version) return '未记录';
   if (!current || version === current) return `v${version} · 与当前一致`;
   if (version > current) return `v${version} · 高于当前 v${current}`;
-  return `v${version} · 低于当前 v${current}（自动迁移）`;
+  return `v${version} · 低于当前 v${current}（不再兼容）`;
 }
 
 function describeChecksum(meta) {
@@ -792,7 +998,7 @@ function renderBackup() {
   const accounts = state.accounts || [];
   if (els.backupAccountCount) els.backupAccountCount.textContent = String(accounts.length);
   if (els.backupBindingCount) els.backupBindingCount.textContent = String((state.bindings || []).length);
-  if (els.backupRuleCount) els.backupRuleCount.textContent = String((state.whitelist || []).length);
+  if (els.backupRuleCount) els.backupRuleCount.textContent = describeAutoCounts(state.auto);
   updateBackupExportHint();
 }
 
@@ -803,9 +1009,12 @@ function updateBackupExportHint() {
   const include = els.backupIncludeCredentials ? els.backupIncludeCredentials.checked : true;
   const head =
     `将导出「${modeById(state.mode).label}」模式、账户 ${accounts.length} 个（含凭据 ${authCount} 个）、` +
-    `站点绑定 ${(state.bindings || []).length} 条、清单 ${(state.whitelist || []).length} 条。`;
+    `站点绑定 ${(state.bindings || []).length} 条、自动模式清单（${describeAutoCounts(state.auto)}）。`;
   els.backupExportHint.textContent =
-    head + (include ? '用户名与密码会以明文写入文件。' : '不包含用户名与密码；需要认证的代理在导入后要重新填写凭据。');
+    head +
+    (include
+      ? 'HTTP / HTTPS 账户的用户名与密码会以明文写入文件（SOCKS5 仅无认证，不含凭据）。'
+      : '不包含 HTTP / HTTPS 用户名与密码；需要认证的代理在导入后要重新填写凭据。');
 }
 
 async function exportBackup() {
@@ -876,7 +1085,7 @@ function renderBackupPreview(pending) {
   if (els.backupFactContent) {
     els.backupFactContent.textContent =
       `账户 ${counts.accounts}（含凭据 ${counts.authAccounts}） · ` +
-      `站点绑定 ${counts.bindings} · 清单 ${counts.rules}`;
+      `站点绑定 ${counts.bindings} · 清单 直连 ${counts.directRules || 0} / 代理 ${counts.proxyRules || 0}`;
   }
   if (els.backupFactResult) {
     els.backupFactResult.textContent =
@@ -933,7 +1142,7 @@ function importBackup() {
     message:
       `将用「${fileName}」覆盖本机当前配置：${modeById(meta.mode).label}模式、` +
       `账户 ${counts.accounts} 个（含凭据 ${counts.authAccounts} 个）、站点绑定 ${counts.bindings} 条、` +
-      `清单 ${counts.rules} 条。覆盖前的配置会保存为快照，导入后可一键撤销。`,
+      `清单 直连 ${counts.directRules || 0} / 代理 ${counts.proxyRules || 0} 条。覆盖前的配置会保存为快照，导入后可一键撤销。`,
     confirmLabel: '覆盖导入',
     onConfirm: async () => {
       try {
@@ -957,7 +1166,9 @@ function importBackup() {
         }
         const applied = res.counts || counts;
         toast(
-          `已导入配置：账户 ${applied.accounts} · 绑定 ${applied.bindings} · 清单 ${applied.rules}`,
+          `已导入配置：账户 ${applied.accounts} · 绑定 ${applied.bindings} · 清单 直连 ${
+            applied.directRules || 0
+          } / 代理 ${applied.proxyRules || 0}`,
         );
       } catch (err) {
         toast(err.message, true);
@@ -980,11 +1191,20 @@ async function refreshSnapshot() {
       if (els.restoreSnapshotBtn) els.restoreSnapshotBtn.disabled = true;
       return;
     }
-    const counts = snapshot.counts || { accounts: 0, authAccounts: 0, bindings: 0, rules: 0 };
+    const counts = snapshot.counts || {
+      accounts: 0,
+      authAccounts: 0,
+      bindings: 0,
+      rules: 0,
+      directRules: 0,
+      proxyRules: 0,
+    };
     if (els.snapshotInfo) {
       els.snapshotInfo.textContent =
         `${formatDateTime(snapshot.createdAt)} · ${modeById(snapshot.mode).label}模式 · ` +
-        `账户 ${counts.accounts}（含凭据 ${counts.authAccounts}） · 站点绑定 ${counts.bindings} · 清单 ${counts.rules}`;
+        `账户 ${counts.accounts}（含凭据 ${counts.authAccounts}） · 站点绑定 ${counts.bindings} · 清单 直连 ${
+          counts.directRules || 0
+        } / 代理 ${counts.proxyRules || 0}`;
     }
     if (els.restoreSnapshotBtn) els.restoreSnapshotBtn.disabled = false;
   } catch {
@@ -1042,7 +1262,6 @@ function render() {
   renderBindings();
   renderRules();
   renderBackup();
-  if (els.bypassLocal) els.bypassLocal.checked = state.auto.bypassLocal !== false;
   renderPac();
   if (els.bindingAccount) els.bindingAccount.disabled = els.bindingAction.value !== 'proxy';
   updateOverlayScrollbars();
@@ -1096,32 +1315,55 @@ async function setDefaultAccount(accountId) {
   }
 }
 
+/**
+ * 按当前协议显示/隐藏凭据输入区与 SOCKS5 限制说明。
+ * Chromium 的 SOCKS5 客户端只支持无认证握手，界面不提供也不发送账密。
+ */
+function syncAccountEditorState() {
+  const usesCredentials = els.accountScheme.value !== 'socks5';
+  if (els.accountUsernameField) els.accountUsernameField.hidden = !usesCredentials;
+  if (els.accountPasswordField) els.accountPasswordField.hidden = !usesCredentials;
+  if (els.socks5Notice) els.socks5Notice.hidden = usesCredentials;
+  if (els.socks5Actions) els.socks5Actions.hidden = usesCredentials;
+  if (els.accountHint) {
+    els.accountHint.hidden = !usesCredentials;
+    els.accountHint.textContent = usesCredentials
+      ? '代理要求认证时才填写：HTTP / HTTPS 使用 Basic 认证；SOCKS5 不支持用户名 / 密码认证，仅能使用无认证代理。'
+      : '';
+  }
+  const editing = Boolean(editingAccountId);
+  if (els.saveAccountBtn) els.saveAccountBtn.textContent = editing ? '保存修改' : '添加账户';
+  if (els.socks5SaveBtn) els.socks5SaveBtn.textContent = editing ? '保存修改' : '添加账户';
+  if (els.cancelEditBtn) els.cancelEditBtn.hidden = !editing;
+  if (els.socks5CancelBtn) els.socks5CancelBtn.hidden = !editing;
+}
+
 function resetAccountForm() {
   editingAccountId = null;
   els.accountEditorTitle.textContent = '添加账户';
-  els.saveAccountBtn.textContent = '添加账户';
-  els.cancelEditBtn.hidden = true;
   els.accountName.value = '';
   els.accountScheme.value = 'http';
+  accountFormScheme = 'http';
   els.accountHost.value = '';
   els.accountPort.value = String(PROTOCOLS.find((p) => p.id === 'http').defaultPort);
   els.accountUsername.value = '';
   els.accountPassword.value = '';
   showError(els.accountError, els.accountErrorText, '');
+  syncAccountEditorState();
 }
 
 function beginEditAccount(account) {
   editingAccountId = account.id;
   els.accountEditorTitle.textContent = `编辑账户：${account.name}`;
-  els.saveAccountBtn.textContent = '保存修改';
-  els.cancelEditBtn.hidden = false;
   els.accountName.value = account.name;
   els.accountScheme.value = account.scheme;
+  accountFormScheme = account.scheme;
   els.accountHost.value = account.host;
   els.accountPort.value = String(account.port);
   els.accountUsername.value = account.username || '';
   els.accountPassword.value = account.password || '';
   showError(els.accountError, els.accountErrorText, '');
+  syncAccountEditorState();
   els.accountName.focus();
 }
 
@@ -1135,28 +1377,30 @@ async function saveAccount() {
     showError(els.accountError, els.accountErrorText, checked.error);
     return;
   }
-  const username = els.accountUsername.value.trim();
+  const usesCredentials = scheme !== 'socks5';
+  const username = usesCredentials ? els.accountUsername.value.trim() : '';
   const account = {
     ...(editingAccountId ? { id: editingAccountId } : {}),
     name: els.accountName.value.trim(),
     ...candidate,
   };
-  if (username) {
+  if (usesCredentials && username) {
     account.username = username;
     account.password = els.accountPassword.value;
-  } else {
+  } else if (usesCredentials) {
     account.username = '';
     account.password = '';
   }
   try {
     const editing = Boolean(editingAccountId);
     const res = await send({ type: 'SET_ACCOUNT', account });
-    if (res && res.state) state = res.state;
-    if (!res.ok) {
+    if (!res || !res.ok) {
       hideToast();
-      showError(els.accountError, els.accountErrorText, res.error || '保存账户失败');
+      showError(els.accountError, els.accountErrorText, (res && res.error) || '保存账户失败');
+      await refresh().catch(() => {});
       return;
     }
+    if (res.state) state = res.state;
     resetAccountForm();
     await refresh();
     toast(editing ? `已保存账户「${account.name || '账户'}」` : `已添加账户「${account.name || '账户'}」`);
@@ -1183,11 +1427,12 @@ function deleteAccount(account) {
     onConfirm: async () => {
       try {
         const res = await send({ type: 'DELETE_ACCOUNT', accountId: account.id });
-        if (res && res.state) state = res.state;
-        if (!res.ok) {
-          toast(res.error || '删除账户失败', true);
+        if (!res || !res.ok) {
+          toast((res && res.error) || '删除账户失败', true);
+          await refresh().catch(() => {});
           return;
         }
+        if (res.state) state = res.state;
         if (editingAccountId === account.id) resetAccountForm();
         await refresh();
         toast(`已删除账户「${account.name}」`);
@@ -1206,19 +1451,29 @@ async function addBinding() {
     showError(els.bindingError, els.bindingErrorText, '请输入域名规则');
     return;
   }
+  if (!isValidRuleText(pattern)) {
+    hideToast();
+    showError(
+      els.bindingError,
+      els.bindingErrorText,
+      '规则格式无法识别：支持域名、*.example.com、*keyword*、IPv4 CIDR 与精确 IPv6',
+    );
+    return;
+  }
   const action = els.bindingAction.value;
   const accountId = action === 'proxy' ? els.bindingAccount.value || 'default' : 'default';
   try {
     const res = await send({ type: 'SET_BINDING', pattern, action, accountId });
-    if (res && res.state) state = res.state;
-    if (!res.ok) {
+    if (!res || !res.ok) {
       hideToast();
-      showError(els.bindingError, els.bindingErrorText, res.error || '添加绑定失败');
+      showError(els.bindingError, els.bindingErrorText, (res && res.error) || '添加绑定失败');
+      await refresh().catch(() => {});
       return;
     }
+    if (res.state) state = res.state;
     els.bindingPattern.value = '';
     await refresh();
-    toast(`已保存站点绑定 ${pattern}`);
+    toast(`已保存站点绑定 ${res.pattern || normalizeRule(pattern)}`);
   } catch (err) {
     hideToast();
     showError(els.bindingError, els.bindingErrorText, err.message);
@@ -1232,11 +1487,12 @@ function deleteBinding(binding) {
     onConfirm: async () => {
       try {
         const res = await send({ type: 'DELETE_BINDING', pattern: binding.pattern });
-        if (res && res.state) state = res.state;
-        if (!res.ok) {
-          toast(res.error || '删除绑定失败', true);
+        if (!res || !res.ok) {
+          toast((res && res.error) || '删除绑定失败', true);
+          await refresh().catch(() => {});
           return;
         }
+        if (res.state) state = res.state;
         await refresh();
         toast(`已删除绑定 ${binding.pattern}`);
       } catch (err) {
@@ -1244,17 +1500,6 @@ function deleteBinding(binding) {
       }
     },
   });
-}
-
-async function saveAutoOptions() {
-  try {
-    const res = await send({ type: 'SET_AUTO_OPTIONS', auto: { bypassLocal: els.bypassLocal.checked } });
-    state = res.state;
-    await refresh();
-    toast(res.ok ? '自动模式选项已保存' : res.error || '保存失败', !res.ok);
-  } catch (err) {
-    toast(err.message, true);
-  }
 }
 
 function resetAll() {
@@ -1368,13 +1613,22 @@ function bindEvents() {
     button.addEventListener('click', () => setMode(button.dataset.mode));
   });
   els.saveAccountBtn.addEventListener('click', saveAccount);
-  els.cancelEditBtn.addEventListener('click', () => {
+  if (els.socks5SaveBtn) els.socks5SaveBtn.addEventListener('click', saveAccount);
+  const cancelAccountEdit = () => {
     resetAccountForm();
     renderAccounts();
-  });
+  };
+  els.cancelEditBtn.addEventListener('click', cancelAccountEdit);
+  if (els.socks5CancelBtn) els.socks5CancelBtn.addEventListener('click', cancelAccountEdit);
   els.accountScheme.addEventListener('change', () => {
     const protocol = PROTOCOLS.find((p) => p.id === els.accountScheme.value);
-    if (protocol && !els.accountPort.value.trim()) els.accountPort.value = String(protocol.defaultPort);
+    const previousDefault = (PROTOCOLS.find((p) => p.id === accountFormScheme) || {}).defaultPort;
+    const currentPort = els.accountPort.value.trim();
+    if (protocol && (!currentPort || Number(currentPort) === previousDefault)) {
+      els.accountPort.value = String(protocol.defaultPort);
+    }
+    accountFormScheme = els.accountScheme.value;
+    syncAccountEditorState();
   });
   [els.accountName, els.accountHost, els.accountPort, els.accountUsername, els.accountPassword].forEach((input) => {
     input.addEventListener('keydown', (event) => {
@@ -1401,6 +1655,12 @@ function bindEvents() {
     }
   });
   els.addRulesBtn.addEventListener('click', addBatchRules);
+  els.unmatchedButtons.forEach((btn) => {
+    btn.addEventListener('click', () => setUnmatched(btn.dataset.autoUnmatched));
+  });
+  els.targetButtons.forEach((btn) => {
+    btn.addEventListener('click', () => setRuleTarget(btn.dataset.autoTarget));
+  });
   els.ruleFileInput.addEventListener('change', () => {
     const file = els.ruleFileInput.files && els.ruleFileInput.files[0];
     importRulesFile(file);
@@ -1421,7 +1681,6 @@ function bindEvents() {
     });
   }
 
-  els.bypassLocal.addEventListener('change', saveAutoOptions);
   els.resetBtn.addEventListener('click', resetAll);
   els.updateReleaseBtn.addEventListener('click', openReleasePage);
 

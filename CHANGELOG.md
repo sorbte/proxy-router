@@ -4,12 +4,126 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-17
+
+### Added
+
+- **Auto mode with direct and proxy rule lists.** Auto now keeps two editable lists:
+  direct rules return `DIRECT`, proxy rules use the default account, and unmatched hosts
+  follow a new selector (`auto.unmatched`, default **Direct**). Site bindings remain the
+  highest priority. Across both lists the most specific matching rule wins
+  (`login.example.com` direct over `example.com` proxy; longer IPv4 CIDR prefix over a
+  shorter one; wildcard `*` as the last resort); equal specificity makes Direct win. A
+  normalized rule can live in only one list: adding it to the other moves it.
+- **CIDR and IPv6 rule support.** Auto rules, site bindings and the matching helpers accept
+  IPv4 CIDR (canonicalized to the network address) and exact IPv6 addresses (compressed,
+  expanded, bracketed and IPv4-mapped forms are canonicalized to one compressed spelling so
+  they cannot bypass conflict detection or specificity), alongside domains,
+  `*.example.com`, `*keyword*` and `*`.
+- **Editable local/private defaults.** New states and migrated states where the old local
+  bypass was on (the default / absent value) start with `localhost`, `*.local`, `*.internal`,
+  `::1` and the private/loopback IPv4 ranges in the direct list; an explicit old
+  `bypassLocal: false` keeps the direct list empty, as before. Every entry is ordinary
+  user-editable data: edit, move or delete it in the auto rules page.
+- **New auto-rules text format (v2).** Auto lists export and import via `.txt` using the
+  ASCII header `# Proxy Router auto rules v2` and `[direct]` / `[proxy]` sections. Import
+  validates the whole file first, merges rules into the current lists, moves rules named in
+  the other section, skips duplicates, and reports added / moved / duplicate counts. Legacy
+  plain-text and `.csv` lists are rejected with an explicit message.
+- **Dual-list settings UI.** The 自动模式清单 page now shows the unmatched fallback
+  selector, side-by-side direct and proxy lists with counts and match-type chips, per-row
+  move / delete, batch add to a chosen list with live add / move / duplicate feedback,
+  import / export and a format explanation. The global/advanced page shows an auto summary
+  and explains that the local bypass moved to the editable list.
+- **SOCKS5 no-auth UI.** Selecting SOCKS5 hides the username / password fields and shows a
+  notice plus its own action row explaining that Chromium / Edge supports only no-auth
+  SOCKS5; switching back to HTTP / HTTPS restores the Basic credential fields. Account
+  rows mark SOCKS5 as 仅无认证.
+- **Stricter validation and rule-operation safety.** Bindings are validated with the same
+  rule grammar as auto rules (invalid `*:*`, malformed CIDR and whitespace inputs are
+  rejected instead of being stored or compiled differently from routing). Rule writes are
+  serialized and ignored until the initial state has loaded, preventing stale full-list
+  writes from clearing or overwriting rules. Exit-IP results preserve the auto rule action
+  and unmatched fallback in their route description. The auto-list parser/bulk input
+  accepts `#` and `//` comments and caps text files at 1 MB.
+- **Proxy-auth cache warm-up for browser-level requests.** Chromium does not deliver
+  proxy challenges from browser UI or Edge's built-in new-tab page to `webRequest`
+  listeners, so a cold session could still show Edge's native proxy login dialog. After
+  applying proxy state, the service worker now sends one `GET` to the reserved host
+  `proxy-auth-warmup.invalid` through the proxy when that route has an account with a
+  username. Supplying credentials through the normal challenge flow fills Chromium's
+  session auth cache for later browser-level requests without switching to direct.
+  Direct routes and accounts without a username skip the warm-up.
+
+### Changed
+
+- **Breaking: backup format v2 / state schema v3 with strict import.** Backups now contain
+  the `auto` direct/proxy lists and unmatched fallback; counts include direct and proxy
+  rule counts. Export/import accepts only `formatVersion: 2` and payload `version: 3`.
+  The `app`, `kind` and `format` envelope markers and numeric versions are required;
+  `accounts` / `bindings` arrays and `auto.unmatched` / `direct` / `proxy` must have the
+  v3 types. A v3 payload containing legacy `proxy`, `whitelist` or `auto.bypassLocal`
+  fields is rejected (`schema-invalid`); imports never run the local-storage migration.
+  Old 1.x backups and v1/v2 payloads are rejected (`format-too-old` / `schema-too-old`),
+  and unknown newer files report `format-too-new` / `schema-too-new`; there is no
+  import-time migration.
+- **Local storage schema v3 with one-time migration.** The stored state replaces
+  `whitelist` and `auto.bypassLocal` with `auto.unmatched`, `auto.direct` and `auto.proxy`.
+  Existing local `chrome.storage.local` state is migrated once: the old whitelist becomes
+  the proxy list, old `bypassLocal !== false` seeds the default direct list (an explicit
+  `bypassLocal: false` leaves the direct list empty), and unmatched defaults to Direct.
+  Backup and rules-file imports deliberately do not use this local migration.
+- **Global modes no longer hard-code local/private bypasses.** `isLocalHost`/`bypassLocal`
+  special routing was removed from routing and generated PAC. Global Proxy uses
+  `fixed_servers` with `bypassList: ["<-loopback>"]`, so loopback and private addresses are
+  proxied unless a direct site binding overrides them. Local rules in Auto come solely from
+  the editable direct list.
+- **Breaking: SOCKS5 is no-auth only.** Chromium's SOCKS5 client only offers the
+  no-authentication method, so SOCKS5 accounts no longer store, display or send username /
+  password credentials; stale credentials in state or imported backups are stripped, and
+  docs/UI no longer claim SOCKS5 authentication. HTTP / HTTPS accounts keep optional Basic
+  username / password.
+- **Import strictness.** The backup parser and the auto-rules parser reject legacy content
+  instead of silently migrating or merging it. Extension version differences remain
+  informational warnings; checksum mismatch only warns.
+- **Version 2.0.0.** Manifest, package metadata and docs are aligned with the breaking
+  dual-list, SOCKS5 no-auth and strict import changes.
+- **Installers fail closed on checksums.** The update scripts require a matching
+  `SHA256SUMS.txt` entry and refuse to install when the manifest or entry is missing
+  (including offline packages, which need `SHA256SUMS.txt` next to the zip).
+- **Proxy authentication no longer opens the browser login dialog.** A proxy 407 challenge
+  is answered with credentials once per `requestId`; a second challenge for the same
+  request (rejected credentials), a missing account or a non-Basic scheme cancels the
+  request instead of leaving it to the browser prompt. Site-level 401 challenges are still
+  handed to the browser and keep its native login dialog.
+- **Same-route retries instead of a proxy login dialog.** A failed proxy request is retried
+  on the same route up to three times (300 / 800 / 1500 ms; four attempts including the
+  original). Proxy authentication failures, proxy connection errors and HTTP 502/503/504
+  received through the proxy all follow this path. After the fourth attempt the extension
+  stops and leaves the browser's default error page; no custom page is shown. The extension
+  does not switch to direct, change bindings, or otherwise retry with the user's real IP.
+
+### Removed
+
+- Stored `whitelist`, `auto.bypassLocal`, `SET_WHITELIST` and `SET_AUTO_OPTIONS` message
+  types, the local bypass checkbox in 全局与高级, and legacy `.csv` / plain rules import.
+- SOCKS5 username / password fields, credential storage / export and SOCKS5 proxy-auth
+  support claims.
+
+### Security
+
+- SOCKS5 credentials from old storage or crafted backups are discarded; no SOCKS5
+  credentials are written to state or sent. Backup export contains credentials only for
+  HTTP / HTTPS accounts and only while the include-credentials option is enabled; files
+  with credentials remain plain text.
+
 ## [1.2.0] - 2026-12-14
 
 ### Added
 
 - **Configuration backup and restore.** Settings → 备份与恢复 exports every proxy account
-  (optionally without the username and password), every site binding, the auto-mode
+  (HTTP / HTTPS credentials are optional; the SOCKS5 fields exposed in that release were
+  non-functional with Chromium's no-auth SOCKS5 client and were removed in 2.0.0), every site binding, the auto-mode
   allowlist, the global mode and the advanced options into a single UTF-8 JSON file, and
   imports it back on another machine. The file records the backup format version, the data
   schema version and the extension version that produced it, and carries a SHA-256 checksum of
@@ -23,6 +137,8 @@ All notable changes to this project are documented here. The format follows
   silent write. The settings page previews the selected file — source version, data version,
   export time, counts, the mode and default account it would restore, checksum state — before
   the overwrite confirmation.
+  *Superseded in 2.0.0:* backup compatibility is strict — legacy backups are rejected and
+  only local `chrome.storage.local` state is migrated.
 - **Import rollback.** The configuration being replaced is saved as a one-slot snapshot in
   `chrome.storage.local`; 撤销导入 restores it once and then clears it. If the snapshot cannot
   be written, the import is cancelled, so an undo path always exists.
@@ -131,7 +247,9 @@ earlier internal development builds are not published.
 - **Global three-state switch.** Auto, Direct and Proxy, applied immediately through
   `chrome.proxy` from the popup.
 - **Multiple proxy accounts.** Any number of HTTP, HTTPS (TLS) and SOCKS5 accounts, one of
-  them the default. Optional username/password per account.
+  them the default. Optional username/password for HTTP / HTTPS accounts. (SOCKS5 credential
+  fields in that release did not work with Chromium's no-auth-only SOCKS5 client and were
+  removed in 2.0.0.)
 - **Per-site bindings.** A domain can be bound to Direct or to a specific account; a
   binding overrides the global mode. Quick-binding in the popup binds the registrable
   domain (with a built-in table of common public suffixes), so sibling subdomains inherit
@@ -147,9 +265,9 @@ earlier internal development builds are not published.
 - **Current-page route and exit IP check.** The popup explains the page's effective route
   and can measure its real egress by temporarily routing the probe through the same route,
   then restoring the previous configuration.
-- **Proxy authentication.** Basic authentication for HTTP / HTTPS proxies and
-  username/password authentication for SOCKS5, answered through
-  `chrome.webRequest.onAuthRequired` when the browser reports a proxy challenge.
+- **Proxy authentication.** Basic authentication for HTTP / HTTPS proxies, answered through
+  `chrome.webRequest.onAuthRequired` when the browser reports a proxy challenge. (SOCKS5
+  authentication was listed here originally but Chromium does not support it; see 2.0.0.)
 - **Self-healing configuration.** The service worker re-applies the proxy settings on
   install/update, browser startup and every wake-up, reads the value back, retries once,
   checks `levelOfControl`, and surfaces failures in the popup and options page.

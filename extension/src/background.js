@@ -23,6 +23,8 @@ import {
 import {
   buildPacScript,
   fixedServersValue,
+  isValidRuleText,
+  normalizeAutoRules,
   normalizeRule,
   validateProxy,
 } from './lib/pac.js';
@@ -35,11 +37,12 @@ import {
   sanitizeState,
   saveState,
   STORAGE_KEY,
+  STATE_VERSION,
 } from './lib/state.js';
 import { levelOfControlText } from './lib/format.js';
 import { createSerialQueue } from './lib/serial.js';
 import { effectiveModeId, resolveRoute } from './lib/route.js';
-import { pickProxyAuthAccount } from './lib/auth.js';
+import { decideProxyAuthResponse } from './lib/auth.js';
 import {
   LATEST_RELEASE_API,
   RELEASES_PAGE,
@@ -72,7 +75,7 @@ function desiredProxyValue(state) {
   if (!hasAccounts(state)) return { mode: 'direct' };
   if (!needsPac(state)) {
     if (state.mode === 'direct') return { mode: 'direct' };
-    return fixedServersValue(defaultAccountOf(state), state.auto.bypassLocal !== false);
+    return fixedServersValue(defaultAccountOf(state));
   }
   return {
     mode: 'pac_script',
@@ -81,9 +84,8 @@ function desiredProxyValue(state) {
         mode: state.mode,
         accounts: state.accounts,
         defaultAccountId: state.defaultAccountId,
-        whitelist: state.whitelist,
+        auto: state.auto,
         bindings: state.bindings,
-        bypassLocal: state.auto.bypassLocal,
       }),
       mandatory: false,
     },
@@ -248,6 +250,7 @@ async function commitDraft(draftInput) {
 
   await saveState(draft);
   cachedState = draft;
+  if (result.ok) scheduleProxyAuthWarmup(draft, 'commit');
   await refreshActionBadges(draft, result.ok);
   return { ok: result.ok, state: draft, error: result.error || null };
 }
@@ -283,9 +286,8 @@ async function getDiagnostics(state) {
         mode: state.mode,
         accounts: state.accounts,
         defaultAccountId: state.defaultAccountId,
-        whitelist: state.whitelist,
+        auto: state.auto,
         bindings: state.bindings,
-        bypassLocal: state.auto.bypassLocal,
       });
       diagnostics.pacSize = diagnostics.pacScript.length;
     } catch (err) {
@@ -333,6 +335,8 @@ async function testExitForSite(host) {
     type: route.type,
     reason: route.reason,
     pattern: route.pattern || '',
+    action: route.action || '',
+    unmatched: route.unmatched || '',
     accountName: route.type === 'proxy' && route.account ? route.account.name : '',
   };
 
@@ -347,10 +351,9 @@ async function testExitForSite(host) {
       mode: state.mode,
       accounts: state.accounts,
       defaultAccountId: state.defaultAccountId,
-      whitelist: state.whitelist,
+      auto: state.auto,
       // 放在最后：normalizeBindings 里同 pattern 后者覆盖前者，保证探针一定走目标路由
       bindings: [...(state.bindings || []), ...forcedBindings],
-      bypassLocal: state.auto.bypassLocal,
     });
     await chrome.proxy.settings.set({
       value: { mode: 'pac_script', pacScript: { data: pacData, mandatory: false } },
@@ -480,7 +483,24 @@ async function reconcile(reason) {
     state.updatedAt = Date.now();
     await saveState(state);
   } else {
+    const rawState = stored[STORAGE_KEY];
     state = sanitizeState(stored[STORAGE_KEY]);
+    const needsMigration =
+      !rawState ||
+      rawState.version !== STATE_VERSION ||
+      !rawState.auto ||
+      !Array.isArray(rawState.auto.direct) ||
+      !Array.isArray(rawState.auto.proxy);
+    // 即使已是 v3 结构，旧 SOCKS5 账户残留的凭据也要落盘清除（Chromium 不支持 SOCKS5 认证）。
+    const hasStaleSocks5Credentials =
+      Array.isArray(rawState.accounts) &&
+      rawState.accounts.some(
+        (account) =>
+          account &&
+          String(account.scheme || '').toLowerCase() === 'socks5' &&
+          ('username' in account || 'password' in account),
+      );
+    if (needsMigration || hasStaleSocks5Credentials) await saveState(state);
   }
 
   // 历史数据或手工改坏的存储可能留下“无账户但模式为自动/代理”：统一收敛为直连。
@@ -499,6 +519,7 @@ async function reconcile(reason) {
     await saveState(state);
   }
   cachedState = state;
+  if (result.ok) scheduleProxyAuthWarmup(state, `reconcile:${reason}`);
   await refreshActionBadges(state, result.ok);
   console.info(`[proxy-router] reconcile(${reason}) mode=${state.mode} ok=${result.ok}`);
   return state;
@@ -657,8 +678,11 @@ async function handleSetAccount(message) {
   const raw = message.account && typeof message.account === 'object' ? message.account : {};
   const result = validateProxy(raw);
   if (!result.ok) return { ok: false, error: result.error };
-  // 代理认证：用户名非空才视为需要认证，密码允许为空
-  const username = typeof raw.username === 'string' ? raw.username.trim().slice(0, 128) : '';
+  // 代理认证：HTTP / HTTPS 用户名非空才视为需要认证，密码允许为空。
+  // Chromium 的 SOCKS5 客户端不支持用户名/密码认证，SOCKS5 账户不保存任何凭据。
+  const allowCredentials = result.proxy.scheme !== 'socks5';
+  const username =
+    allowCredentials && typeof raw.username === 'string' ? raw.username.trim().slice(0, 128) : '';
   const password = typeof raw.password === 'string' ? raw.password.slice(0, 256) : '';
 
   return enqueue(async () => {
@@ -672,7 +696,7 @@ async function handleSetAccount(message) {
       account.host = result.proxy.host;
       account.port = result.proxy.port;
       if (name) account.name = name;
-      if (username) {
+      if (allowCredentials && username) {
         account.username = username;
         account.password = password;
       } else {
@@ -686,7 +710,7 @@ async function handleSetAccount(message) {
         name: name || `账户 ${draft.accounts.length + 1}`,
         ...result.proxy,
       };
-      if (username) {
+      if (allowCredentials && username) {
         newAccount.username = username;
         newAccount.password = password;
       }
@@ -734,7 +758,15 @@ async function handleSetDefaultAccount(message) {
 
 async function handleSetBinding(message) {
   const pattern = normalizeRule(message.pattern);
-  if (!pattern) return { ok: false, error: '域名规则不能为空' };
+  if (!pattern) {
+    return {
+      ok: false,
+      error: message.pattern ? '规则格式无法识别：支持域名、通配符、IPv4 CIDR 与精确 IPv6' : '域名规则不能为空',
+    };
+  }
+  if (!isValidRuleText(message.pattern)) {
+    return { ok: false, error: '规则格式无法识别：支持域名、通配符、IPv4 CIDR 与精确 IPv6' };
+  }
   const action = message.action;
 
   return enqueue(async () => {
@@ -806,9 +838,33 @@ async function handleMessage(message) {
       return handleSetDefaultAccount(message);
     }
 
-    case 'SET_WHITELIST': {
-      const whitelist = Array.isArray(message.whitelist) ? message.whitelist : [];
-      return enqueue(() => commit((s) => ({ ...s, whitelist })));
+    case 'SET_AUTO_RULES': {
+      const incoming = message.auto && typeof message.auto === 'object' ? message.auto : null;
+      if (!incoming || !Array.isArray(incoming.direct) || !Array.isArray(incoming.proxy)) {
+        return { ok: false, error: '自动模式清单格式不正确：需要 direct 与 proxy 两个数组' };
+      }
+      return enqueue(() =>
+        commit((s) => ({
+          ...s,
+          auto: normalizeAutoRules({
+            unmatched: s.auto && s.auto.unmatched,
+            direct: incoming.direct,
+            proxy: incoming.proxy,
+          }),
+        })),
+      );
+    }
+
+    case 'SET_AUTO_UNMATCHED': {
+      if (message.unmatched !== 'direct' && message.unmatched !== 'proxy') {
+        return { ok: false, error: '未匹配默认走向必须是 direct 或 proxy' };
+      }
+      return enqueue(() =>
+        commit((s) => ({
+          ...s,
+          auto: normalizeAutoRules({ ...s.auto, unmatched: message.unmatched }),
+        })),
+      );
     }
 
     case 'SET_BINDING': {
@@ -817,11 +873,6 @@ async function handleMessage(message) {
 
     case 'DELETE_BINDING': {
       return handleSetBinding({ pattern: message.pattern, action: 'none' });
-    }
-
-    case 'SET_AUTO_OPTIONS': {
-      const auto = message.auto && typeof message.auto === 'object' ? message.auto : {};
-      return enqueue(() => commit((s) => ({ ...s, auto: { ...s.auto, ...auto } })));
     }
 
     case 'RESET_STATE': {
@@ -867,29 +918,318 @@ async function handleMessage(message) {
 /** 浏览器是否成功注册了代理认证监听（MV3 需要 webRequestAuthProvider 权限）。 */
 let authListenerRegistered = false;
 
+/** 代理认证失败后，同一路由自动重试的次数（不含最初的请求）。 */
+const MAX_PROXY_AUTH_RETRIES = 3;
+
+/** 第 1/2/3 次自动重试前的等待时间（毫秒）。 */
+const PROXY_RETRY_DELAYS = [300, 800, 1500];
+
 /**
- * 处理代理认证挑战：按挑战方 host:port 找到配置了用户名密码的账户并回填凭据。
- * 只处理 isProxy 的挑战，网站自身的 401 交给浏览器默认处理。
+ * 这些 Chromium 网络错误代表代理链路本身失败（而不是网站自己的错误页）。
+ * 只对它们做同路重试，避免把网站的 500、DNS 失败等误当成代理故障。
+ */
+const PROXY_FAILURE_ERRORS = new Set([
+  'net::ERR_PROXY_CONNECTION_FAILED',
+  'net::ERR_TUNNEL_CONNECTION_FAILED',
+  'net::ERR_PROXY_AUTH_REQUESTED',
+  'net::ERR_INVALID_AUTH_CREDENTIALS',
+  'net::ERR_TOO_MANY_RETRIES',
+]);
+
+/** 经过代理的主文档收到这些网关错误时，也视为代理访问失败（通常是代理连不上上游）。 */
+const PROXY_GATEWAY_STATUSES = new Set([502, 503, 504]);
+
+/**
+ * 已经回填过凭据的 requestId → 时间戳。
+ * 同一个 requestId 再次被代理挑战说明凭据被拒，不能继续回填同一份凭据：
+ * 浏览器会反复挑战（实测 32 次后以 ERR_TOO_MANY_RETRIES 结束）。
+ */
+const proxyAuthTried = new Map();
+
+/**
+ * 等待重试的代理失败。key = `${tabId}\n${url}`。
+ * { tabId, url, count, reason, awaiting, reloading, timer }
+ */
+const proxyFailures = new Map();
+
+/**
+ * Edge 自己的新标签页 / 浏览器后台请求不会进入扩展的 onAuthRequired；浏览器启动后它们
+ * 第一次走带认证的代理时会直接弹原生代理登录框。这里用一次发往保留域名的扩展内 fetch
+ * 先走一遍正常的 407 → 回填，Chromium 会把代理凭据放进本次会话的认证缓存，之后这些
+ * 无法被扩展拦截的请求就会自动复用缓存，不再弹框。请求目标在 `.invalid`，不会到达真实站点。
+ */
+const PROXY_WARMUP_HOST = 'proxy-auth-warmup.invalid';
+const PROXY_WARMUP_URL = `http://${PROXY_WARMUP_HOST}/_proxy_router_warmup`;
+let proxyWarmupKey = '';
+let proxyWarmupInFlight = null;
+let proxyWarmupPending = null;
+
+function warmupKeyFor(state) {
+  if (!state) return '';
+  try {
+    const route = resolveRoute(state, PROXY_WARMUP_HOST);
+    if (!route || route.type !== 'proxy' || !route.account || !route.account.username) return '';
+    return `${state.updatedAt || 0}|${route.account.id}|${route.account.username}`;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 在代理配置应用成功 / 状态变化后，提前填充 Chromium 的代理认证缓存（不阻塞调用方）。
+ * 仅当热身后的“当前生效路由”返回代理且该账户配置了用户名时才发请求；直连 / 自动模式
+ * 未命中 / 无凭据账户都不发。
+ */
+function scheduleProxyAuthWarmup(state, reason = '') {
+  const key = warmupKeyFor(state);
+  if (!key) return;
+  if (proxyWarmupInFlight) {
+    proxyWarmupPending = key !== proxyWarmupKey ? { state, reason, key } : null;
+    return;
+  }
+  if (key === proxyWarmupKey) return;
+  proxyWarmupPending = null;
+  proxyWarmupKey = key;
+  proxyWarmupInFlight = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    try {
+      const response = await fetch(`${PROXY_WARMUP_URL}?_=${Date.now()}`, {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'omit',
+        signal: controller.signal,
+      });
+      try {
+        await response.body?.cancel();
+      } catch {
+        /* ignore */
+      }
+      console.info(
+        `[proxy-router] proxy auth warm-up (${reason || 'startup'}) status=${response.status}`,
+      );
+    } catch (err) {
+      proxyWarmupKey = '';
+      console.info(
+        '[proxy-router] proxy auth warm-up failed:',
+        err && err.message ? err.message : err,
+      );
+    } finally {
+      clearTimeout(timer);
+      proxyWarmupInFlight = null;
+      const next = proxyWarmupPending;
+      proxyWarmupPending = null;
+      if (next && next.key !== proxyWarmupKey) scheduleProxyAuthWarmup(next.state, next.reason);
+    }
+  })();
+}
+
+function pruneProxyAuthTried(now = Date.now()) {
+  const cutoff = now - 10 * 60 * 1000;
+  for (const [requestId, at] of proxyAuthTried) {
+    if (at < cutoff) proxyAuthTried.delete(requestId);
+  }
+}
+
+/** 比较 URL 时忽略 hash，其余按 URL 规范化结果比较。 */
+function comparableUrl(url) {
+  try {
+    const parsed = new URL(url);
+    parsed.hash = '';
+    return parsed.href;
+  } catch {
+    return String(url || '');
+  }
+}
+
+function isHttpUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function proxyFailureKey(tabId, url) {
+  return `${tabId}\n${url}`;
+}
+
+function clearProxyFailure(key) {
+  const entry = proxyFailures.get(key);
+  if (!entry) return;
+  if (entry.timer) clearTimeout(entry.timer);
+  proxyFailures.delete(key);
+}
+
+function clearProxyFailuresForTab(tabId) {
+  for (const [key, entry] of Array.from(proxyFailures)) {
+    if (entry.tabId === tabId) clearProxyFailure(key);
+  }
+}
+
+/** 失败对应的顶层页面 URL：主文档用它自己；子资源用所在标签页当前的 URL。 */
+async function proxyFailureTarget(details) {
+  if (!details || !Number.isInteger(details.tabId) || details.tabId < 0) return null;
+  if (details.type === 'main_frame') {
+    return isHttpUrl(details.url) ? { tabId: details.tabId, url: details.url } : null;
+  }
+  try {
+    const tab = await chrome.tabs.get(details.tabId);
+    if (tab && isHttpUrl(tab.url)) return { tabId: details.tabId, url: tab.url };
+  } catch {
+    /* 标签页可能已关闭 */
+  }
+  return null;
+}
+
+/**
+ * 同路重试：保持 chrome.proxy 配置与扩展状态不变，只重新加载同一个 URL。
+ * 绝不在这里切换直连或改动绑定（避免暴露用户真实 IP）。
+ */
+async function retryProxyFailure(key, expectedCount) {
+  const entry = proxyFailures.get(key);
+  if (!entry || entry.count !== expectedCount) return;
+  entry.timer = null;
+  let tab;
+  try {
+    tab = await chrome.tabs.get(entry.tabId);
+  } catch {
+    clearProxyFailure(key);
+    return;
+  }
+  if (!tab) {
+    clearProxyFailure(key);
+    return;
+  }
+  const current = comparableUrl(tab.url || '');
+  const pending = comparableUrl(tab.pendingUrl || '');
+  const expected = comparableUrl(entry.url);
+  if (current !== expected && pending !== expected) {
+    clearProxyFailure(key);
+    return;
+  }
+  entry.reloading = true;
+  try {
+    await chrome.tabs.reload(entry.tabId);
+  } catch (err) {
+    console.warn('[proxy-router] proxy retry reload failed', err);
+    clearProxyFailure(key);
+  }
+}
+
+/**
+ * 记一次“代理访问失败”，并在同一条路由上最多自动重试 3 次；仍失败就停手，让浏览器
+ * 显示它自己的默认错误页（不再打开任何自定义页面）。
+ * 不修改 state / chrome.proxy.settings。
+ */
+async function handleProxyFailure(details, reason) {
+  let target;
+  try {
+    target = await proxyFailureTarget(details);
+  } catch {
+    return;
+  }
+  if (!target) return;
+
+  const key = proxyFailureKey(target.tabId, target.url);
+  let entry = proxyFailures.get(key);
+  if (!entry) {
+    entry = {
+      tabId: target.tabId,
+      url: target.url,
+      count: 0,
+      reason: '',
+      awaiting: false,
+      reloading: false,
+      timer: null,
+    };
+    proxyFailures.set(key, entry);
+  }
+  // 同一次尝试可能先后收到 onAuthRequired 和 onErrorOccurred，只算一次失败。
+  if (entry.awaiting) return;
+
+  entry.count += 1;
+  entry.reason = reason || 'proxy-auth';
+  entry.awaiting = true;
+
+  if (entry.count > MAX_PROXY_AUTH_RETRIES) {
+    const attempts = entry.count;
+    const finalReason = entry.reason;
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.timer = null;
+    // 保留 awaiting=true：HTTPS CONNECT 被 cancel 后还可能补发一次
+    // onErrorOccurred（ERR_TUNNEL_CONNECTION_FAILED）。不能再把它当成一轮新的失败，
+    // 否则会重新开始重试、永远停不下来。等用户刷新/重新导航（onBeforeRequest）
+    // 或关闭标签页时，这个条目才会被清掉。
+    console.info(
+      `[proxy-router] ${target.url}: proxy failure persisted after ${attempts} attempts (${finalReason})`,
+    );
+    return;
+  }
+
+  const delay = PROXY_RETRY_DELAYS[entry.count - 1] || PROXY_RETRY_DELAYS[PROXY_RETRY_DELAYS.length - 1];
+  if (entry.timer) clearTimeout(entry.timer);
+  entry.timer = setTimeout(() => {
+    retryProxyFailure(key, entry.count).catch((err) => console.warn('[proxy-router] proxy retry failed', err));
+  }, delay);
+  console.info(
+    `[proxy-router] ${target.url}: proxy failure #${entry.count} (${entry.reason}); ` +
+      `retrying same route in ${delay}ms`,
+  );
+}
+
+/** 主文档开始新一次请求：同一 URL 的自动重试放行；用户自己导航则清掉旧计数。 */
+function handleMainFrameStarted(details) {
+  if (!details || details.type !== 'main_frame' || details.tabId < 0) return;
+  for (const [key, entry] of Array.from(proxyFailures)) {
+    if (entry.tabId !== details.tabId) continue;
+    if (comparableUrl(entry.url) !== comparableUrl(details.url)) {
+      clearProxyFailure(key);
+      continue;
+    }
+    if (entry.reloading) {
+      entry.reloading = false;
+      entry.awaiting = false;
+    } else {
+      // 不是我们发起的自动重试（用户自己刷新 / 重新导航）：重新开始计数。
+      clearProxyFailure(key);
+    }
+  }
+}
+
+/**
+ * 处理代理认证挑战。返回 { response, failure? }：
+ * - `response` 直接交给 onAuthRequired 的 asyncBlocking 回调；
+ * - `failure` 非空时说明这次挑战只能 cancel，随后要记一次代理失败（同路重试后交给浏览器默认错误页）。
+ * 网站自身的 401（isProxy !== true）不拦，交给浏览器默认的登录框。
  */
 async function handleProxyAuthChallenge(details) {
-  if (!details || details.isProxy !== true) return {};
+  if (!details || details.isProxy !== true) return { response: {} };
   let state = cachedState;
   if (!state) {
     try {
       state = await loadState();
       cachedState = state;
     } catch {
-      return {};
+      return { response: { cancel: true }, failure: 'internal' };
     }
   }
-  const account = pickProxyAuthAccount(state, details);
-  if (!account) return {};
-  return {
-    authCredentials: {
-      username: account.username,
-      password: typeof account.password === 'string' ? account.password : '',
-    },
-  };
+
+  const requestId = String(details.requestId || '');
+  const now = Date.now();
+  pruneProxyAuthTried(now);
+  const alreadyTried = requestId ? proxyAuthTried.has(requestId) : false;
+  const decision = decideProxyAuthResponse(state, details, alreadyTried);
+
+  if (decision.action === 'credentials') {
+    if (requestId) proxyAuthTried.set(requestId, now);
+    return { response: { authCredentials: decision.credentials }, accountId: decision.accountId };
+  }
+  if (decision.action === 'cancel') {
+    return { response: { cancel: true }, failure: decision.reason };
+  }
+  return { response: {} };
 }
 
 function registerProxyAuthHandler() {
@@ -897,8 +1237,22 @@ function registerProxyAuthHandler() {
     chrome.webRequest.onAuthRequired.addListener(
       (details, callback) => {
         handleProxyAuthChallenge(details)
-          .then((response) => callback(response))
-          .catch(() => callback({}));
+          .then((outcome) => {
+            callback(outcome.response);
+            if (outcome.failure) {
+              handleProxyFailure(details, outcome.failure).catch((err) =>
+                console.warn('[proxy-router] proxy failure handling failed', err),
+              );
+            }
+          })
+          .catch((err) => {
+            console.error('[proxy-router] proxy auth handler failed', err);
+            const isProxy = Boolean(details && details.isProxy === true);
+            callback(isProxy ? { cancel: true } : {});
+            if (isProxy) {
+              handleProxyFailure(details, 'internal').catch(() => {});
+            }
+          });
       },
       { urls: ['<all_urls>'] },
       ['asyncBlocking'],
@@ -909,6 +1263,91 @@ function registerProxyAuthHandler() {
     authListenerRegistered = false;
     console.error('[proxy-router] failed to register proxy auth listener', err);
   }
+}
+
+/**
+ * 代理失败重试相关的观察者（非阻塞，webRequest 权限已足够）。
+ * 只处理 isProxy 认证失败与明确的代理网络错误；网站自身的 401 不受影响。
+ */
+function registerProxyFailureHandlers() {
+  chrome.webRequest.onBeforeRequest.addListener(
+    (details) => {
+      if (details && details.type === 'main_frame' && details.tabId >= 0) handleMainFrameStarted(details);
+    },
+    { urls: ['http://*/*', 'https://*/*'] },
+  );
+
+  chrome.webRequest.onCompleted.addListener(
+    (details) => {
+      if (!details) return;
+      proxyAuthTried.delete(String(details.requestId || ''));
+      handleMainFrameCompleted(details).catch((err) =>
+        console.warn('[proxy-router] completed handler failed', err),
+      );
+    },
+    { urls: ['http://*/*', 'https://*/*'] },
+  );
+
+  chrome.webRequest.onErrorOccurred.addListener(
+    (details) => {
+      if (!details) return;
+      proxyAuthTried.delete(String(details.requestId || ''));
+      if (
+        details.type === 'main_frame' &&
+        Number.isInteger(details.tabId) &&
+        details.tabId >= 0 &&
+        PROXY_FAILURE_ERRORS.has(details.error)
+      ) {
+        handleProxyFailure(details, 'proxy-connection').catch((err) =>
+          console.warn('[proxy-router] proxy error handling failed', err),
+        );
+      }
+    },
+    { urls: ['http://*/*', 'https://*/*'] },
+  );
+
+  chrome.tabs.onRemoved.addListener((tabId) => clearProxyFailuresForTab(tabId));
+}
+
+/**
+ * 主文档拿到响应：407 是扩展刚 cancel 掉的代理认证响应，计数不能清；
+ * 经代理拿到 502/503/504 算一次代理失败；其余响应代表本次访问已结束（成功或站点自己的
+ * 错误页），清空该标签页的失败计数。
+ */
+async function handleMainFrameCompleted(details) {
+  if (
+    !details ||
+    details.type !== 'main_frame' ||
+    !Number.isInteger(details.tabId) ||
+    details.tabId < 0
+  ) {
+    return;
+  }
+  if (details.statusCode === 407) return;
+
+  if (PROXY_GATEWAY_STATUSES.has(details.statusCode)) {
+    let state = cachedState;
+    if (!state) {
+      try {
+        state = await loadState();
+        cachedState = state;
+      } catch {
+        /* 读不到状态就按普通完成处理 */
+      }
+    }
+    let route = null;
+    try {
+      route = state ? resolveRoute(state, new URL(details.url).hostname) : null;
+    } catch {
+      route = null;
+    }
+    if (route && route.type === 'proxy') {
+      await handleProxyFailure(details, `proxy-http-${details.statusCode}`);
+      return;
+    }
+  }
+
+  clearProxyFailuresForTab(details.tabId);
 }
 
 // ---------------------------------------------------------------------------
@@ -971,3 +1410,4 @@ initPromise.catch((err) => console.error(err));
 
 // 注册代理认证监听（必须顶层注册，service worker 被认证事件唤醒时才能收到）。
 registerProxyAuthHandler();
+registerProxyFailureHandlers();

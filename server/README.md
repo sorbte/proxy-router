@@ -8,7 +8,7 @@ extension. Python 3.10+ standard library only; no third-party packages.
 | origin | 80/tcp | HTTP | `/ip` echoes the source IP, `/healthz` health check, ACME webroot, and an optional Basic-auth HTTP proxy so the extension's credential path can be tested |
 | HTTP proxy | 3128/tcp | HTTP proxy | absolute-URI forwarding and CONNECT tunnels |
 | HTTPS proxy | 443/tcp | HTTPS proxy | TLS-wrapped HTTP proxy; the certificate must be trusted by the browser |
-| SOCKS5 | 1080/tcp | SOCKS5 | TCP CONNECT; username/password auth when configured |
+| SOCKS5 | 1080/tcp | SOCKS5 | TCP CONNECT; optional username/password auth is server-side only and cannot be used by Chromium / the extension (no-auth SOCKS5 only) |
 
 The 80/tcp endpoint is also reachable through the HTTPS proxy as a plain HTTP origin,
 which is what the CONNECT-over-TLS tests use.
@@ -53,5 +53,5 @@ This is a proxy server: anyone who can reach an open port can relay traffic thro
   longer needed.
 
 The extension can be pointed at this server for manual checks (Direct / HTTP / HTTPS /
-SOCKS5 routes, credentials and site bindings). Deploy it only on a host you control, keep
+SOCKS5 no-auth routes, HTTP / HTTPS Basic credentials and site bindings). Deploy it only on a host you control, keep
 the source allowlist restricted, and stop the service when it is no longer needed.

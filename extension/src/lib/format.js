@@ -61,14 +61,29 @@ export function describeRuleCount(count) {
   return `${n} 条规则`;
 }
 
+/** @param {{direct?:string[],proxy?:string[]}|null|undefined} auto */
+export function describeAutoCounts(auto) {
+  const direct = auto && Array.isArray(auto.direct) ? auto.direct.length : 0;
+  const proxy = auto && Array.isArray(auto.proxy) ? auto.proxy.length : 0;
+  return `直连 ${direct} / 代理 ${proxy}`;
+}
+
+/** @param {string|undefined} unmatched */
+export function describeUnmatched(unmatched) {
+  return unmatched === 'proxy' ? '代理' : '直连';
+}
+
 /**
  * 生成一句全局模式的说明文案。
- * @param {{mode:string,accounts?:object[],defaultAccountId?:string,whitelist:string[]}} state
+ * @param {{mode:string,accounts?:object[],defaultAccountId?:string,auto?:{unmatched?:string,direct?:string[],proxy?:string[]}}} state
  */
 export function describeMode(state) {
   if (state.mode === 'direct') return '所有流量直连，不使用代理服务器。';
   const account = (state.accounts || []).find((a) => a.id === state.defaultAccountId) || (state.accounts || [])[0];
   const server = describeProxy(account);
   if (state.mode === 'proxy') return `所有流量 → 默认账户 ${server}`;
-  return `清单内 ${describeRuleCount((state.whitelist || []).length)}站点 → 默认账户 ${server}；清单外 → 直连`;
+  const auto = state.auto || {};
+  return `${describeAutoCounts(auto)}；未匹配 → ${
+    auto.unmatched === 'proxy' ? `默认账户 ${server}` : '直连'
+  }`;
 }

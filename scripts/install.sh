@@ -4,13 +4,15 @@
 # Chrome / Edge do not auto-update unpacked extensions. This script keeps one stable
 # installation folder (default: ${XDG_DATA_HOME:-$HOME/.local/share}/proxy-router) and
 # replaces the extension files inside it, so the extension ID and its chrome.storage.local
-# data (proxy accounts, site bindings, allowlist) are preserved. After an update, open
+# data (proxy accounts, site bindings, auto-mode direct/proxy lists) are preserved. After an update, open
 # chrome://extensions and click Reload on Proxy Router.
 #
 # Usage:
 #   scripts/install.sh                          # latest GitHub release
-#   scripts/install.sh --dir ~/Apps/ProxyRouter # custom stable folder
-#   scripts/install.sh --source ./proxy-router-extension-v1.0.1.zip
+#   scripts/install.sh --dir ./ProxyRouter        # custom stable folder
+#   scripts/install.sh --source ./proxy-router-extension-v2.0.0.zip
+#                                                # offline package; put SHA256SUMS.txt next to it
+#   scripts/install.sh --source https://...zip    # URL package; downloads sibling SHA256SUMS.txt
 #   scripts/install.sh --force                  # reinstall the same version
 set -euo pipefail
 
@@ -20,7 +22,7 @@ SOURCE=""
 FORCE=0
 
 usage() {
-  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -64,23 +66,26 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 ZIP_PATH=""
 SUMS_PATH="$TMP_DIR/SHA256SUMS.txt"
 EXPECTED_VERSION=""
-HAS_SUMS=0
-
-need_sums() {
-  if [[ -s "$SUMS_PATH" ]]; then HAS_SUMS=1; fi
-}
 
 if [[ -n "$SOURCE" ]]; then
   if [[ -f "$SOURCE" ]]; then
     ZIP_PATH="$TMP_DIR/$(basename "$SOURCE")"
     cp "$SOURCE" "$ZIP_PATH"
     sums_sibling="$(dirname "$SOURCE")/SHA256SUMS.txt"
-    if [[ -f "$sums_sibling" ]]; then cp "$sums_sibling" "$SUMS_PATH"; fi
+    if [[ ! -f "$sums_sibling" ]]; then
+      echo "Offline package requires SHA256SUMS.txt next to it: $sums_sibling" >&2
+      exit 1
+    fi
+    cp "$sums_sibling" "$SUMS_PATH"
     echo "Offline package: $SOURCE"
   elif [[ "$SOURCE" =~ ^https?:// ]]; then
     ZIP_PATH="$TMP_DIR/$(basename "${SOURCE%%\?*}")"
     echo "Downloading package: $SOURCE"
     curl -fL --retry 3 --connect-timeout 20 -o "$ZIP_PATH" "$SOURCE"
+    source_path="${SOURCE%%\?*}"
+    sums_url="${source_path%/*}/SHA256SUMS.txt"
+    echo "Downloading required SHA256SUMS.txt ..."
+    curl -fsSL --retry 3 --connect-timeout 20 -o "$SUMS_PATH" "$sums_url"
   else
     echo "--source must be an existing .zip file or an http(s) URL: $SOURCE" >&2
     exit 2
@@ -102,38 +107,50 @@ else
     echo "The latest release has no proxy-router-extension-*.zip asset." >&2
     exit 1
   fi
+  if [[ -z "$SUMS_URL" ]]; then
+    echo "The latest release has no SHA256SUMS.txt asset; refusing to install without checksum verification." >&2
+    exit 1
+  fi
   EXPECTED_VERSION="${TAG#v}"
   ZIP_PATH="$TMP_DIR/$(basename "${ZIP_URL%%\?*}")"
   echo "Latest release: v$EXPECTED_VERSION"
   echo "Downloading: $(basename "$ZIP_PATH")"
   curl -fL --retry 3 --connect-timeout 20 -o "$ZIP_PATH" "$ZIP_URL"
-  if [[ -n "$SUMS_URL" ]]; then
-    curl -fsSL --retry 3 --connect-timeout 20 -o "$SUMS_PATH" "$SUMS_URL"
-  fi
+  curl -fsSL --retry 3 --connect-timeout 20 -o "$SUMS_PATH" "$SUMS_URL"
 fi
 
 if [[ ! -s "$ZIP_PATH" ]]; then
   echo "The package was not downloaded." >&2
   exit 1
 fi
+if [[ ! -s "$SUMS_PATH" ]]; then
+  echo "SHA256SUMS.txt is required; refusing to install without checksum verification." >&2
+  exit 1
+fi
 
 ZIP_NAME="$(basename "$ZIP_PATH")"
-need_sums
-if [[ "$HAS_SUMS" -eq 1 ]]; then
-  EXPECTED_HASH="$(awk -v name="$ZIP_NAME" '$2 == name || $2 == "*" name { print $1; exit }' "$SUMS_PATH")"
-  if [[ -n "$EXPECTED_HASH" ]]; then
-    if command -v sha256sum >/dev/null 2>&1; then
-      ACTUAL_HASH="$(sha256sum "$ZIP_PATH" | awk '{print $1}')"
-    else
-      ACTUAL_HASH="$(shasum -a 256 "$ZIP_PATH" | awk '{print $1}')"
-    fi
-    if [[ "${ACTUAL_HASH,,}" != "${EXPECTED_HASH,,}" ]]; then
-      echo "SHA256 mismatch: expected $EXPECTED_HASH, got $ACTUAL_HASH" >&2
-      exit 1
-    fi
-    echo "SHA256 verified."
-  fi
+EXPECTED_HASH="$(awk -v name="$ZIP_NAME" '$2 == name || $2 == "*" name { print $1; exit }' "$SUMS_PATH")"
+if [[ -z "$EXPECTED_HASH" ]]; then
+  echo "SHA256SUMS.txt has no entry for $ZIP_NAME; refusing to install." >&2
+  exit 1
 fi
+if [[ ! "$EXPECTED_HASH" =~ ^[0-9a-fA-F]{64}$ ]]; then
+  echo "SHA256SUMS.txt has an invalid hash for $ZIP_NAME." >&2
+  exit 1
+fi
+if command -v sha256sum >/dev/null 2>&1; then
+  ACTUAL_HASH="$(sha256sum "$ZIP_PATH" | awk '{print $1}')"
+elif command -v shasum >/dev/null 2>&1; then
+  ACTUAL_HASH="$(shasum -a 256 "$ZIP_PATH" | awk '{print $1}')"
+else
+  echo "Required tool not found: sha256sum or shasum" >&2
+  exit 1
+fi
+if [[ "${ACTUAL_HASH,,}" != "${EXPECTED_HASH,,}" ]]; then
+  echo "SHA256 mismatch: expected $EXPECTED_HASH, got $ACTUAL_HASH" >&2
+  exit 1
+fi
+echo "SHA256 verified."
 
 mkdir -p "$TMP_DIR/extracted"
 unzip -q "$ZIP_PATH" -d "$TMP_DIR/extracted"

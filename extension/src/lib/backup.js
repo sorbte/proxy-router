@@ -1,26 +1,29 @@
 /**
  * 备份文件：格式定义、导出构建、导入解析与版本兼容校验。
  *
- * 备份文件是 UTF-8 JSON，结构如下（formatVersion = 1）：
+ * 备份文件是 UTF-8 JSON，结构如下（formatVersion = 2，数据版本 = 3）：
  * {
  *   app: 'proxy-router',
  *   kind: 'backup',
  *   format: 'proxy-router-backup',
- *   formatVersion: 1,                     // 备份文件格式版本
+ *   formatVersion: 2,                     // 备份文件格式版本
  *   createdAt: 1765680000000,             // 导出时间（毫秒时间戳）
- *   extensionVersion: '1.2.0',            // 导出时扩展的版本
- *   stateVersion: 2,                      // 配置数据模型版本（state.js 的 STATE_VERSION）
- *   includesCredentials: true,            // 是否包含账户用户名 / 密码
- *   counts: { accounts, authAccounts, bindings, rules },
+ *   extensionVersion: '2.0.0',            // 导出时扩展的版本
+ *   stateVersion: 3,                      // 配置数据模型版本（state.js 的 STATE_VERSION）
+ *   includesCredentials: true,            // 是否包含 HTTP / HTTPS 账户用户名 / 密码（SOCKS5 无凭据）
+ *   counts: { accounts, authAccounts, bindings, rules, directRules, proxyRules },
  *   checksum: { algorithm: 'sha256', value: '<hex>' },   // payload 的规范化 JSON 摘要
- *   payload: { version, mode, accounts, defaultAccountId, whitelist, bindings, auto }
+ *   payload: { version, mode, accounts, defaultAccountId, bindings, auto: { unmatched, direct, proxy } }
  * }
  *
- * 导入时的版本匹配规则（任一项不满足都拒绝导入，避免把不认识的数据写进存储）：
- *  1. format 必须是 proxy-router-backup，formatVersion 必须在 1..当前支持版本 之间；
- *  2. payload.version 必须在 1..当前 STATE_VERSION 之间；高于当前版本 → 拒绝并提示升级扩展；
- *  3. 低于当前版本 → 交给 sanitizeState 迁移 / 规范化；
- *  4. 扩展版本只做提示（备份比当前扩展新时给出警告），数据是否可用由 1、2 决定。
+ * 导入时的版本匹配规则（v2.0.0 起不向下兼容旧备份，任一项不满足都拒绝导入）：
+ *  1. app / kind / format 三个信封标记必须匹配，formatVersion 必须是数值且恰好等于当前支持版本；
+ *     高于当前 → 提示升级扩展；低于当前 → 明确拒绝旧版备份；
+ *  2. payload.version 必须是数值且恰好等于当前 STATE_VERSION；高于当前 → 提示升级扩展；
+ *     低于当前 → 明确拒绝旧版备份；v3 必须包含 accounts / bindings 数组与
+ *     auto.{unmatched,direct,proxy}，含旧版 proxy / whitelist / bypassLocal 字段直接拒绝；
+ *  3. 扩展版本只做提示；本机 storage 的单向迁移（sanitizeState）不用于备份导入，
+ *     导入时固定传 allowLegacyMigration:false。
  *
  * 除 SHA-256 摘要使用 WebCrypto 外没有外部依赖，Node 单测可直接 import。
  */
@@ -33,8 +36,8 @@ export const BACKUP_APP = 'proxy-router';
 export const BACKUP_KIND = 'backup';
 export const BACKUP_FORMAT = 'proxy-router-backup';
 
-/** 备份文件格式版本（与配置数据版本无关）。 */
-export const BACKUP_FORMAT_VERSION = 1;
+/** 备份文件格式版本（与配置数据版本无关；2.0.0 起为 2，不向下兼容）。 */
+export const BACKUP_FORMAT_VERSION = 2;
 
 /** 撤销快照在 chrome.storage.local 里的键（单槽：始终保存最近一次导入前的配置）。 */
 export const BACKUP_STORAGE_KEY = 'proxyRouterStateBackup';
@@ -122,28 +125,35 @@ export function backupPayload(state, { includeCredentials = true } = {}) {
     mode: source.mode,
     accounts,
     defaultAccountId: source.defaultAccountId,
-    whitelist: [...source.whitelist],
     bindings: source.bindings.map((binding) => ({
       pattern: binding.pattern,
       action: binding.action,
       accountId: binding.accountId,
     })),
-    auto: { bypassLocal: source.auto.bypassLocal !== false },
+    auto: {
+      unmatched: source.auto.unmatched,
+      direct: [...source.auto.direct],
+      proxy: [...source.auto.proxy],
+    },
   };
 }
 
 /**
  * 配置内容统计（账户 / 含凭据账户 / 绑定 / 清单规则）。
- * @param {{accounts?:object[],bindings?:object[],whitelist?:string[]}|null|undefined} source
- * @returns {{accounts:number,authAccounts:number,bindings:number,rules:number}}
+ * @param {{accounts?:object[],bindings?:object[],auto?:{direct?:string[],proxy?:string[]}}|null|undefined} source
+ * @returns {{accounts:number,authAccounts:number,bindings:number,rules:number,directRules:number,proxyRules:number}}
  */
 export function backupCounts(source) {
   const accounts = asArray(source && source.accounts);
+  const direct = asArray(source && source.auto && source.auto.direct);
+  const proxy = asArray(source && source.auto && source.auto.proxy);
   return {
     accounts: accounts.length,
     authAccounts: accounts.filter((account) => account && account.username).length,
     bindings: asArray(source && source.bindings).length,
-    rules: asArray(source && source.whitelist).length,
+    rules: direct.length + proxy.length,
+    directRules: direct.length,
+    proxyRules: proxy.length,
   };
 }
 
@@ -187,7 +197,7 @@ export function backupToText(backup) {
 }
 
 /**
- * 备份文件名：proxy-router-backup-v1.2.0-20261214-0914.json
+ * 备份文件名：proxy-router-backup-v2.0.0-20261217-0914.json
  * @param {string} extensionVersion
  * @param {Date} [date]
  * @returns {string}
@@ -219,7 +229,11 @@ export async function parseBackup(source, options = {}) {
 
   let raw = source;
   if (typeof raw === 'string') {
-    if (raw.length > BACKUP_MAX_BYTES) {
+    const byteLength =
+      typeof TextEncoder === 'function'
+        ? new TextEncoder().encode(raw).length
+        : raw.length * 3;
+    if (raw.length > BACKUP_MAX_BYTES || byteLength > BACKUP_MAX_BYTES) {
       return fail('too-large', '备份文件过大（超过 8 MB），请确认选择的是 Proxy Router 备份文件。');
     }
     try {
@@ -231,6 +245,12 @@ export async function parseBackup(source, options = {}) {
   if (!isPlainObject(raw)) {
     return fail('not-backup', '备份文件结构不正确：根节点必须是一个 JSON 对象。');
   }
+  if (raw.app !== BACKUP_APP || raw.kind !== BACKUP_KIND) {
+    return fail(
+      'not-backup',
+      '这不是 Proxy Router 的备份文件（缺少 app=proxy-router / kind=backup 标记）。',
+    );
+  }
   if (raw.format !== BACKUP_FORMAT) {
     return fail(
       'not-backup',
@@ -239,14 +259,20 @@ export async function parseBackup(source, options = {}) {
   }
 
   // ---- 版本匹配性检查 1/2：备份格式版本 ----
-  const formatVersion = Number(raw.formatVersion);
-  if (!Number.isInteger(formatVersion) || formatVersion < 1) {
+  const formatVersion = raw.formatVersion;
+  if (typeof formatVersion !== 'number' || !Number.isInteger(formatVersion) || formatVersion < 1) {
     return fail('format-invalid', '备份文件缺少有效的格式版本（formatVersion）。');
   }
   if (formatVersion > BACKUP_FORMAT_VERSION) {
     return fail(
       'format-too-new',
       `备份文件的格式版本为 v${formatVersion}，当前扩展只支持到 v${BACKUP_FORMAT_VERSION}；请先升级 Proxy Router 再导入。`,
+    );
+  }
+  if (formatVersion < BACKUP_FORMAT_VERSION) {
+    return fail(
+      'format-too-old',
+      `备份格式版本为 v${formatVersion}，当前版本只接受 v${BACKUP_FORMAT_VERSION} 的新版备份；旧版备份不再兼容，无法导入。`,
     );
   }
 
@@ -256,14 +282,45 @@ export async function parseBackup(source, options = {}) {
   }
 
   // ---- 版本匹配性检查 2/2：配置数据版本 ----
-  const stateVersion = Number(payload.version === undefined ? raw.stateVersion : payload.version);
-  if (!Number.isInteger(stateVersion) || stateVersion < 1) {
+  const stateVersion = payload.version;
+  if (typeof stateVersion !== 'number' || !Number.isInteger(stateVersion) || stateVersion < 1) {
     return fail('schema-invalid', '备份文件缺少有效的数据版本（state.version），无法确认兼容性。');
   }
   if (stateVersion > STATE_VERSION) {
     return fail(
       'schema-too-new',
       `备份文件的数据版本为 v${stateVersion}，当前扩展只支持到 v${STATE_VERSION}；请先升级 Proxy Router 再导入。`,
+    );
+  }
+  if (stateVersion < STATE_VERSION) {
+    return fail(
+      'schema-too-old',
+      `备份数据版本为 v${stateVersion}，当前版本只接受 v${STATE_VERSION} 的新版备份；旧版备份不再兼容，无法导入。`,
+    );
+  }
+  if (
+    !isPlainObject(payload.auto) ||
+    !Array.isArray(payload.auto.direct) ||
+    !Array.isArray(payload.auto.proxy) ||
+    (payload.auto.unmatched !== 'direct' && payload.auto.unmatched !== 'proxy') ||
+    !Array.isArray(payload.accounts) ||
+    !Array.isArray(payload.bindings)
+  ) {
+    return fail(
+      'schema-invalid',
+      '备份文件的数据结构不是 v3：需要 accounts / bindings 数组，以及含 unmatched、direct、proxy 的 auto 双清单，无法导入。',
+    );
+  }
+  const legacyFields = [];
+  if (Object.prototype.hasOwnProperty.call(payload, 'proxy')) legacyFields.push('proxy');
+  if (Object.prototype.hasOwnProperty.call(payload, 'whitelist')) legacyFields.push('whitelist');
+  if (Object.prototype.hasOwnProperty.call(payload.auto, 'bypassLocal')) {
+    legacyFields.push('auto.bypassLocal');
+  }
+  if (legacyFields.length) {
+    return fail(
+      'schema-invalid',
+      `备份 payload 含旧版字段（${legacyFields.join('、')}），v3 导入不会迁移旧结构，无法导入。`,
     );
   }
 
@@ -296,19 +353,7 @@ export async function parseBackup(source, options = {}) {
     }
   }
 
-  // ---- 版本差异（向后兼容提示）----
-  if (formatVersion < BACKUP_FORMAT_VERSION) {
-    warnings.push({
-      code: 'format-older',
-      message: `备份格式版本为 v${formatVersion}，已按当前版本 v${BACKUP_FORMAT_VERSION} 的兼容规则读取。`,
-    });
-  }
-  if (stateVersion < STATE_VERSION) {
-    warnings.push({
-      code: 'schema-older',
-      message: `备份数据版本为 v${stateVersion}，低于当前 v${STATE_VERSION}，导入时会自动迁移。`,
-    });
-  }
+  // ---- 扩展版本差异（仅提示；格式与数据版本已在上面严格匹配）----
   const sourceExtensionVersion =
     typeof raw.extensionVersion === 'string' ? raw.extensionVersion.trim() : '';
   if (sourceExtensionVersion && currentExtensionVersion) {
@@ -320,15 +365,24 @@ export async function parseBackup(source, options = {}) {
     } else if (isNewerVersion(currentExtensionVersion, sourceExtensionVersion)) {
       warnings.push({
         code: 'extension-older',
-        message: `备份来自旧版本（v${sourceExtensionVersion}），导入时会按当前 v${currentExtensionVersion} 的规则迁移。`,
+        message: `备份来自较旧的扩展版本（v${sourceExtensionVersion}，当前 v${currentExtensionVersion}）；格式与数据版本相同，已按当前规则校验。`,
       });
     }
   }
 
   // ---- 内容规范化：非法项会被丢弃，这里把差异如实告知 ----
-  const state = sanitizeState(payload);
+  const state = sanitizeState(payload, { allowLegacyMigration: false });
   const counts = backupCounts(state);
-  const rawCounts = backupCounts(payload);
+  const rawAuto = payload.auto && typeof payload.auto === 'object' ? payload.auto : {};
+  const rawAccounts = asArray(payload.accounts);
+  const rawCounts = {
+    accounts: rawAccounts.length,
+    authAccounts: rawAccounts.filter((account) => account && account.username).length,
+    bindings: asArray(payload.bindings).length,
+    rules: asArray(rawAuto.direct).length + asArray(rawAuto.proxy).length,
+    directRules: asArray(rawAuto.direct).length,
+    proxyRules: asArray(rawAuto.proxy).length,
+  };
 
   if (typeof payload.mode === 'string' && !MODE_IDS.includes(payload.mode)) {
     warnings.push({
@@ -357,10 +411,22 @@ export async function parseBackup(source, options = {}) {
       message: `有 ${droppedRules} 条清单规则重复或无法识别，已合并或跳过。`,
     });
   }
+  const socks5WithCredentials = rawAccounts.some(
+    (account) =>
+      account &&
+      String(account.scheme || '').toLowerCase() === 'socks5' &&
+      (Boolean(account.username) || Boolean(account.password)),
+  );
+  if (socks5WithCredentials) {
+    warnings.push({
+      code: 'socks5-credentials-dropped',
+      message: 'Chromium 不支持 SOCKS5 用户名 / 密码认证，备份中 SOCKS5 账户的凭据已被忽略。',
+    });
+  }
   if (raw.includesCredentials === false && counts.accounts > 0) {
     warnings.push({
       code: 'no-credentials',
-      message: '这份备份未包含账户用户名与密码，需要认证的代理在导入后要重新填写凭据。',
+      message: '这份备份未包含 HTTP / HTTPS 账户的用户名与密码，需要认证的代理在导入后要重新填写凭据。',
     });
   }
   if (!counts.accounts && !counts.bindings && !counts.rules) {

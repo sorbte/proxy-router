@@ -42,8 +42,15 @@ function normalizeChallengerHost(host) {
  */
 export function pickProxyAuthAccount(state, details) {
   if (!state || !details || details.isProxy !== true) return null;
+  // 纵深防御：即使状态未经过 sanitizeState，也绝不为 SOCKS5 账户回填凭据
+  // （Chromium 的 SOCKS5 客户端仅支持无认证握手）。
+  const canAuthenticate = (account) =>
+    Boolean(account) &&
+    String(account.scheme || '').toLowerCase() !== 'socks5' &&
+    typeof account.username === 'string' &&
+    account.username.length > 0;
   const accounts = (state.accounts || []).filter(
-    (account) => account && typeof account.username === 'string' && account.username,
+    (account) => canAuthenticate(account),
   );
   if (!accounts.length) return null;
 
@@ -70,7 +77,7 @@ export function pickProxyAuthAccount(state, details) {
 
   if (!challengerHost) {
     // HTTPS 代理的挑战可能不带挑战方地址：按这个请求实际应走的路由回填。
-    if (routeAccount && routeAccount.username) return routeAccount;
+    if (routeAccount && canAuthenticate(routeAccount)) return routeAccount;
     if (accounts.length === 1) return accounts[0];
     return null;
   }
@@ -82,4 +89,44 @@ export function pickProxyAuthAccount(state, details) {
   });
   if (!candidates.length) return null;
   return preferRouteThenDefault(candidates);
+}
+
+/** 该代理认证方案是否支持（目前只实现了 Basic）。 */
+export function isSupportedProxyAuthScheme(scheme) {
+  const value = String(scheme || '').trim().toLowerCase();
+  return !value || value === 'basic';
+}
+
+/**
+ * 决定一次 onAuthRequired 应该怎么回应。
+ *
+ * - 不是代理挑战（`isProxy !== true`）：交给浏览器默认处理（网站的 401 继续弹原生登录框）。
+ * - 代理挑战：只回填一次凭据；没有可用账户、方案不支持或同一 requestId 已经被回填过，
+ *   都返回 cancel，让上层的“同路重试 / 浏览器默认错误页”流程接管，绝不把代理登录框交给浏览器。
+ *
+ * @param {object} state 扩展状态
+ * @param {object} details onAuthRequired 的 details
+ * @param {boolean} alreadyTried 该 requestId 是否已经回填过凭据
+ * @returns {{action:'default'}|
+ *   {action:'credentials', credentials:{username:string,password:string}, accountId:string}|
+ *   {action:'cancel', reason:'unsupported-scheme'|'rejected'|'no-account'}}
+ */
+export function decideProxyAuthResponse(state, details, alreadyTried = false) {
+  if (!details || details.isProxy !== true) return { action: 'default' };
+  if (!isSupportedProxyAuthScheme(details.scheme)) {
+    return { action: 'cancel', reason: 'unsupported-scheme' };
+  }
+  if (alreadyTried) return { action: 'cancel', reason: 'rejected' };
+
+  const account = pickProxyAuthAccount(state, details);
+  if (!account) return { action: 'cancel', reason: 'no-account' };
+
+  return {
+    action: 'credentials',
+    credentials: {
+      username: account.username,
+      password: typeof account.password === 'string' ? account.password : '',
+    },
+    accountId: account.id,
+  };
 }

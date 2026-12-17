@@ -11,25 +11,33 @@ HTTP / HTTPS / SOCKS5 proxies, with per-site rules that override the global mode
 - **Three global modes.** Auto, Direct and Proxy. Click the toolbar icon and switch; the
   proxy configuration is applied immediately.
 - **Multiple proxy accounts.** Add any number of HTTP, HTTPS (TLS) or SOCKS5 accounts,
-  pick a default, and optionally give each one a username and password.
+  pick a default, and optionally give HTTP / HTTPS accounts a username and password.
+  SOCKS5 accounts are usable with **no authentication only**: Chromium's SOCKS5 client
+  does not implement username / password authentication.
 - **Per-site bindings.** Bind a site to Direct or to a specific account. A binding always
   wins over the global mode. Quick-binding from the popup targets the registrable domain,
   so sibling subdomains inherit the same route.
-- **Auto-mode allowlist.** In Auto, listed domains use the default account and everything
-  else stays direct. Add rules in bulk, import them from a text file, or export the list.
-- **Local traffic stays local.** Loopback and private ranges bypass the proxy in every
-  mode unless you turn that off.
+- **Auto mode with two rule lists.** Keep a **direct list** and a **proxy list** (proxy
+  rules use the default account), plus a selectable fallback for unmatched domains:
+  **Direct** (default) or **Proxy**. A more specific rule wins (`login.example.com` direct
+  overrides `example.com` proxy); ties go to Direct. Site bindings still win over both.
+  Rules accept domains, `*.example.com`, wildcards, IPv4 CIDR and exact IPv6 addresses.
+- **Editable local defaults.** `localhost`, `*.local`, `*.internal`, `::1` and the private
+  IPv4 ranges start in the direct list as ordinary rules for new states and 1.x migrations
+  where local bypass was left on; edit, move or delete them. There is no hidden local
+  bypass in PAC or global modes.
 - **Exit IP check.** Measure the real egress of the page you are on, through that page's
   actual route, then restore the previous proxy configuration.
 - **Toolbar state follows the page.** The action icon, badge and tooltip show the active
-  tab's effective route (site binding or global mode), not just the global mode.
+  tab's effective route (site binding, Auto rule or unmatched fallback, or global mode),
+  not just the global mode.
 - **Self-healing configuration.** The service worker re-applies the proxy settings on
   startup, install/update and every wake-up, reads the value back, and reports when another
   extension or an enterprise policy has taken control.
-- **Backup and restore.** Export every account, site binding, allowlist rule and option into
-  one JSON file, then import it on another machine. Import checks the backup format, the data
-  schema and the producing extension version first, previews the contents, and keeps a
-  one-click undo of the configuration it replaces.
+- **Backup and restore.** Export every account, site binding, dual auto list, fallback and
+  option into one v2 JSON backup, then import it on another machine. v2.0.0 imports only the
+  new backup format and data version (older backups are rejected), previews the contents,
+  checks the checksum, and keeps a one-click undo of the configuration it replaces.
 - **Local-only state.** Accounts, bindings and rules live in `chrome.storage.local`.
   Nothing is synced or uploaded, and there is no telemetry.
 
@@ -43,7 +51,7 @@ flowchart LR
   OPTIONS["options page<br/>accounts · bindings · rules"] -->|messages| SW
   SW <--> STORE[("chrome.storage.local")]
   SW -->|apply · read back| CHROME["chrome.proxy"]
-  CHROME -->|no bindings| FIXED["direct or fixed_servers<br/>with a local bypass list"]
+  CHROME -->|no bindings| FIXED["direct or fixed_servers<br/>(proxy mode also proxies loopback)"]
   CHROME -->|bindings or auto| PAC["inline PAC<br/>binding &gt; global mode"]
 ```
 
@@ -56,10 +64,10 @@ The proxy value itself is minimal:
 
 - no accounts → `direct`;
 - no site bindings and not Auto → `direct` or `fixed_servers` for the default account,
-  with the local/private ranges in Chrome's native bypass list when the local bypass switch
-  is on;
-- otherwise → an inline `pac_script` that resolves each host: local bypass first, then site
-  bindings, then the global mode, then the Auto allowlist, then Direct.
+  with `<-loopback>` so Proxy mode has no hidden local exception;
+- otherwise → an inline `pac_script` that resolves each host: site bindings first, then
+  the global mode, then (in Auto) the most specific rule across the direct / proxy lists,
+  then the selected unmatched fallback.
 
 ## Quick start
 
@@ -77,7 +85,9 @@ cd proxy-router
 
 The extension ships **without any preconfigured proxy server**. A fresh install starts in
 Direct mode: the popup shows an empty state and all traffic stays direct until you add an
-account. Adding the first account makes it the default and enables Auto and Proxy.
+account. Adding the first account makes it the default and enables Auto and Proxy. In Auto,
+the new v3 state starts with the editable local/private entries in the direct list and
+unmatched domains set to Direct.
 
 Optional: `npm run pack` builds a loadable copy in
 `dist/proxy-router-extension-v<version>/`.
@@ -87,7 +97,11 @@ Optional: `npm run pack` builds a loadable copy in
 Chrome / Edge do not auto-update unpacked extensions. Proxy Router therefore supports a
 **stable-folder update**: install once into a fixed folder, then replace the files in that
 folder and click **Reload**. The extension ID and its `chrome.storage.local` data (proxy
-accounts, site bindings, allowlist) stay the same, so nothing needs to be configured again.
+accounts, site bindings, auto rule lists) stay the same, so nothing needs to be configured
+again. Existing local storage from 1.x is migrated once to the v3 layout; this is separate
+from **backup / rules-file import**, which is not backward compatible. To move an existing
+1.x configuration to another machine, first import its legacy backup into a 1.x install,
+then upgrade that install in place and export a fresh v2 backup from 2.0.0.
 
 **Windows**
 
@@ -99,28 +113,31 @@ accounts, site bindings, allowlist) stay the same, so nothing needs to be config
 .\scripts\install.ps1
 
 # or update from an offline package
-.\scripts\install.ps1 -Source .\proxy-router-extension-v1.2.0.zip
+.\scripts\install.ps1 -Source .\proxy-router-extension-v2.0.0.zip
 ```
 
 **Linux / macOS**
 
 ```bash
 ./scripts/install.sh                                                    # latest GitHub release
-./scripts/install.sh --source ./proxy-router-extension-v1.2.0.zip       # offline package
+./scripts/install.sh --source ./proxy-router-extension-v2.0.0.zip       # offline package
 ```
 
-The scripts download the latest release asset (or use the local zip), verify its SHA256,
-replace the files in the stable folder and print the next step. Then open
+For an offline package, keep the release's `SHA256SUMS.txt` next to the zip; the scripts
+require and verify the matching checksum entry and fail closed when it is missing. The
+scripts download the latest release assets (or use the local zip), replace the files in
+the stable folder and print the next step. Then open
 `chrome://extensions` and click **Reload** on Proxy Router. **Do not remove/uninstall the
 extension** — uninstalling clears its local settings.
 
 There is also an in-app check: **Settings → Help → Check for updates**. It queries the
-GitHub release API when you click it, compares versions, shows the release notes and opens
-the GitHub Release page when a newer version exists; when the installed version is current
-it only says so. Chrome / Edge still do not allow an unpacked extension to replace its own
-files, so download the update package from the Release page, apply it with the updater
-script (or extract the zip over the loaded folder) and click Reload; the extension ID and
-stored settings are preserved.
+GitHub release API when you click it, compares versions, and shows the release notes plus
+an **打开 Release 页面** button when a newer version exists; clicking that button opens the
+GitHub Release page in a new tab. When the installed version is current it only says so.
+Chrome / Edge still do not allow an unpacked extension to replace its own files, so
+download the update package from the Release page, apply it with the updater script (or
+extract the zip over the loaded folder) and click Reload; the extension ID and stored
+settings are preserved.
 
 - Windows default folder: `%LOCALAPPDATA%\ProxyRouter`
 - Linux / macOS default folder: `${XDG_DATA_HOME:-$HOME/.local/share}/proxy-router`
@@ -147,7 +164,7 @@ in the UI, with an English gloss.
   the configured accounts. The quick-binding covers the registrable domain, so a binding
   made on `www.example.com` also applies to `mail.example.com`.
 - **Current page route** (`当前页面路由`) — what this page actually uses, including why (site
-  binding, allowlist hit, global mode) and which account.
+  binding, auto direct/proxy rule, unmatched fallback or global mode) and which account.
 - **Check exit IP** (`检测出口 IP`) — sends the probe through the current page's route
   (Direct or the bound account), reports the egress IP and latency, then restores the
   original configuration.
@@ -160,11 +177,11 @@ One page with five views, reachable from the sidebar or the menu bar:
 
 | View | Contents |
 | --- | --- |
-| Proxy accounts (`代理账户`) | Add / edit / delete accounts (name, scheme, host, port, optional username and password), choose the default account |
+| Proxy accounts (`代理账户`) | Add / edit / delete accounts (name, scheme, host, port; optional username / password only for HTTP / HTTPS), choose the default account. SOCKS5 hides the credential fields and explains that Chromium supports no-auth SOCKS5 only |
 | Site bindings (`站点绑定`) | List and delete bindings, add one manually (domain → Direct or an account) |
-| Auto-mode allowlist (`自动模式清单`) | Rule list with per-rule delete, bulk add, `.txt` / `.csv` import, `.txt` export, live duplicate counting, empty state |
-| Global & advanced (`全局与高级`) | Mode cards, local-network bypass switch, PAC preview, restore defaults |
-| Backup & restore (`备份与恢复`) | Export the whole configuration (optionally without credentials), import with version checks and a preview, undo the last import |
+| Auto-mode lists (`自动模式清单`) | Unmatched default selector (Direct / Proxy), separate direct and proxy rule lists, per-rule move / delete, bulk add to either list, v2 `.txt` import / export, per-list counts and empty states |
+| Global & advanced (`全局与高级`) | Mode cards, PAC preview, note that local rules moved to the auto direct list, restore defaults |
+| Backup & restore (`备份与恢复`) | Export the whole configuration (optionally without HTTP / HTTPS credentials), v2 / v3-only import with preview and warnings, undo the last import |
 
 Destructive actions ask for confirmation; validation errors, save confirmations and
 proxy-application errors are shown inline.
@@ -173,17 +190,18 @@ proxy-application errors are shown inline.
 
 `备份与恢复` moves a complete configuration between profiles or machines.
 
-- **Export** writes every account, site binding, allowlist rule, the global mode and the
-  advanced options into one UTF-8 JSON file named
+- **Export** writes every account, site binding, both auto lists (including the unmatched
+  fallback), the global mode and the remaining options into one UTF-8 **v2** JSON file named
   `proxy-router-backup-v<version>-<yyyymmdd-hhmm>.json`. Including the account usernames and
-  passwords is on by default, because a migrated authenticated proxy would otherwise stop
-  working; clear the checkbox to write a credential-free copy. The file is plain text, so
+  passwords is on by default for HTTP / HTTPS accounts (SOCKS5 has no credentials to
+  export); clear the checkbox to write a credential-free copy. The file is plain text, so
   store it like a password.
 - **Import** parses the file and shows a preview before anything is written: source version,
   data version, export time, counts, the mode and default account it would restore, the
-  checksum state, and one line per warning. Import refuses a file whose format or data schema
-  is newer than the running extension and asks you to update first; older data is migrated,
-  a checksum mismatch only warns, and unknown or invalid entries are dropped with a warning.
+  checksum state, and one line per warning. It accepts only **formatVersion 2** and
+  **payload version 3**; older 1.x backups and newer unknown versions are both rejected with
+  a clear reason (update the extension for newer files). A checksum mismatch only warns, and
+  unknown or invalid entries are dropped with a warning.
 - **Rollback.** The configuration being replaced is saved as a one-slot snapshot before the
   write. `撤销导入` (Undo import) restores it once and then clears it; if the snapshot cannot
   be saved, the import is cancelled so the undo path always exists.
@@ -197,37 +215,104 @@ proxy-application errors are shown inline.
 | `*.example.com` | Subdomains only (not the root domain) |
 | `*keyword*` | Wildcard match against the whole host |
 | `*` | Every host |
+| `192.168.0.0/16` | IPv4 CIDR; the prefix length controls specificity |
+| `::1` | Exact IPv6 address (compressed and expanded forms are equivalent) |
 | `# comment` | Ignored |
 | `https://foo.com/path` | The host (`foo.com`) is extracted |
 
-Site bindings are more specific than the global mode, and within bindings a more specific
-pattern wins: `mail.example.com` > `example.com` > `*.example.com` > `*`. A root-domain
-binding covers both the domain and its subdomains, so it is preferred over a `*.domain`
-wildcard that only covers the subdomains. Local and private addresses are bypassed before
-bindings are considered while the local bypass switch is on.
+Site bindings are always evaluated first and can select a specific account. In Auto mode,
+the most specific matching rule across both lists wins: for example `login.example.com`
+direct beats `example.com` proxy, `*.google.com` beats `*`, and a longer IPv4 CIDR prefix
+beats a shorter one. If two different rules have equal specificity, Direct wins. The same
+normalized rule cannot be in both lists; adding it to the other list moves it. A root
+domain rule covers the domain and subdomains. Local and private addresses are direct only
+when matched by a direct rule (the editable defaults) or a direct site binding; nothing is
+hard-coded in the global Direct/Proxy modes.
+
+Exact IPv6 rules are stored in one canonical compressed spelling, so expanded, compressed
+and IPv4-mapped forms of the same address are one rule for conflict detection, merging,
+bindings and specificity.
+
+The auto-list text file is a new format: an ASCII header, `# Proxy Router auto rules v2`,
+and `[direct]` / `[proxy]` sections, one rule per line. Import merges the file into the
+current lists (rules named in the file move to the section written there; other existing
+rules stay; the unmatched fallback is unchanged). Old headerless `.txt` lists, `.csv`
+imports and any file with the wrong header are rejected; there is no compatibility import.
+The header must be the first non-blank line; after it, blank lines and `#` or `//` comment
+lines are ignored. Auto-list text files are capped at 1 MB. Bulk add accepts comma- or
+newline-separated rules and ignores `#` / `//` comment entries.
 
 Chromium requires PAC data to be pure ASCII, so non-ASCII rules are converted to Punycode
 before they are compiled and rules that cannot be converted are dropped instead of breaking
 the whole PAC script.
 
+### Proxy authentication failures
+
+Only proxy authentication challenges (`details.isProxy === true`) are handled. A site's own
+401 challenge stays with the browser and keeps its native login dialog.
+
+HTTP and HTTPS proxy accounts support Basic authentication. Chromium's SOCKS5 client only
+offers the no-authentication method (handshake methods `[0x00]`), so a SOCKS5 account has
+no username / password fields, stored credentials are stripped, and no proxy-authentication
+challenge is available for it. Use an HTTP / HTTPS account when proxy credentials are
+required.
+
+For a proxy challenge the extension answers once per request with the configured
+credentials. If no account matches, the scheme is not Basic, or the same request is
+challenged again (the credentials were rejected), the request is cancelled instead of
+showing the browser's proxy login dialog. The extension then retries the same URL on the
+same route up to three times (after 300, 800 and 1500 ms); the original attempt plus the
+three retries makes four attempts. It never switches to direct or changes bindings for
+this, so a failed proxy request cannot fall back to the real IP.
+
+A main-frame response of HTTP 502, 503 or 504 while the request is routed through a proxy
+also counts as a proxy failure.
+
+If all four attempts fail, the extension stops retrying and leaves the browser's default
+error page in place (for example HTTP ERROR 407 after the cancelled proxy challenge).
+No custom page is shown and there is no retry button; reloading the tab starts a new cycle.
+Site-level 401 dialogs are not counted as proxy failures.
+
+### Edge's own new-tab requests and proxy-auth cache warm-up
+
+Chromium does not deliver proxy challenges from browser UI or Edge's built-in new-tab page
+to extension `webRequest` listeners. Without extra care those browser-level requests can
+therefore show Edge's native proxy login dialog at startup even when a proxy account is
+configured.
+
+To avoid that, after applying proxy state the extension service worker sends one `GET`
+to `http://proxy-auth-warmup.invalid/` through the proxy, provided that URL's effective
+route is a proxy account with a username. That request goes through the normal
+`onAuthRequired` flow once, so Chromium caches the proxy credentials for the browser
+session. Browser-level requests that follow reuse the cached credentials without a dialog
+and without switching to direct. The reserved `.invalid` hostname is not a real site. The
+warm-up is skipped for direct routes and accounts without a username; if the proxy rejects
+the credentials it fails silently (the warm-up request has no tab and is not retried).
+
 ## Security notes
 
 - The extension requests `proxy`, `storage`, `tabs`, `webRequest` and
   `webRequestAuthProvider`, plus `http://*/*` and `https://*/*` host permissions. The
-  `webRequest` listener only answers proxy authentication challenges (`isProxy`); it does
+  extension uses `webRequest` to answer proxy authentication challenges (`isProxy`) and to
+  observe main-frame request start, completion and errors for the retry counter; it does
   not read or modify page content.
 - Accounts, bindings and rules are stored in `chrome.storage.local`, which is not synced.
-  Proxy passwords are stored in plain text in that local store. Credentials are sent only to
-  the configured proxy that issues an authentication challenge. They leave the extension only
-  in a backup file that you export yourself (and only when the credentials option is on); the
-  extension never uploads or shares them.
+  HTTP / HTTPS proxy passwords are stored in plain text in that local store; SOCKS5
+  accounts never store a username or password. Credentials are sent only to the configured
+  proxy that issues an authentication challenge. They leave the extension only in a backup
+  file that you export yourself (and only when the credentials option is on); the extension
+  never uploads or shares them.
 - A backup file that includes credentials contains the proxy passwords in plain text. Treat
   it as a secret, keep it out of shared folders and sync clients you do not control, and
   delete it when it is no longer needed.
 - Exit IP checks contact public IP-echo services (ipinfo.io, icanhazip.com, ifconfig.me,
   ip-api.com) and only receive the requesting IP. They run when you press the button.
+- The proxy-auth cache warm-up sends one `GET` from the extension service worker to the
+  reserved, non-public host `proxy-auth-warmup.invalid` through the configured proxy. It
+  adds no account or browsing data and is skipped when the route is direct or has no
+  username.
 - **Help → Check for updates** contacts `api.github.com` only when you click it; it sends no
-  account or browsing data. This is the only other outbound request the extension makes.
+  account or browsing data.
 - The PAC script is generated inline. No remote code is loaded, in line with MV3.
 - The test proxy server in `server/` is for development only. It is a real proxy: the
   installer refuses to run without an explicit source allowlist, and it should never be
@@ -281,9 +366,21 @@ directory.
 
 ## Limitations
 
-- HTTP / HTTPS proxy authentication supports **Basic** only; SOCKS5 uses username/password.
-  NTLM, Digest and Kerberos are not implemented.
-- Site rules are domain-based; paths and query strings are ignored.
+- HTTP / HTTPS proxy authentication supports **Basic** only. Chromium / Edge's SOCKS5 client
+  does not support username / password authentication, so SOCKS5 accounts are no-auth only
+  (and no credentials are stored for them). NTLM, Digest and Kerberos are not implemented.
+- IPv4 CIDR is supported in rules; IPv6 rules match exact addresses only (no IPv6 CIDR).
+- The unmatched fallback applies to Auto mode only. Global Direct / Proxy modes ignore the
+  auto lists, and global Proxy proxies loopback too unless a direct site binding exists.
+- A proxy authentication failure is retried only on the same route (three times) and then
+  leaves the browser's default error page. The extension never switches to direct
+  automatically. Site-level 401 dialogs are left to the browser.
+- Chromium does not expose proxy challenges from browser-level requests (for example Edge's
+  built-in new-tab page) to extension `webRequest` handlers. The session auth-cache warm-up
+  avoids that prompt when the configured credentials are accepted, but those requests
+  themselves cannot be intercepted or retried by the extension.
+- Site rules are host-based (domain, wildcard, IPv4 CIDR or exact IPv6); paths and query
+  strings are ignored.
 - A change applies to new connections. Connections a page already holds open keep their
   old route until they are closed.
 - Exit IP checks need outbound access to the public probe services; networks that block

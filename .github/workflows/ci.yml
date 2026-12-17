@@ -70,6 +70,7 @@ jobs:
             'src/options/options.html',
             'src/lib/pac.js',
             'src/lib/auth.js',
+            'src/lib/autoRules.js',
             'src/lib/update.js',
             'src/shared/ui.css',
             'src/shared/scrollbar.js',

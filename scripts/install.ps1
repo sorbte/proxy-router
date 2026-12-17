@@ -7,12 +7,14 @@
   Chrome / Edge do not auto-update unpacked extensions. This script keeps one stable
   installation folder (default: %LOCALAPPDATA%\ProxyRouter) and replaces the extension
   files inside it, so the extension ID and its chrome.storage.local data (proxy accounts,
-  site bindings, allowlist) are preserved. After an update, open chrome://extensions and
+  site bindings, auto-mode direct/proxy lists) are preserved. After an update, open chrome://extensions and
   click Reload on Proxy Router.
 
   Two update sources are supported:
-    * GitHub Releases (default): the latest release asset is downloaded and verified.
-    * An offline package: pass a local proxy-router-extension-v*.zip via -Source.
+    * GitHub Releases (default): the latest release zip and SHA256SUMS.txt are downloaded
+      and verified.
+    * An offline package: pass a local proxy-router-extension-v*.zip via -Source; put the
+      SHA256SUMS.txt from the same release next to it. Missing checksum data fails closed.
 
 .PARAMETER InstallDir
   Folder that Chrome loads with "Load unpacked". Keep it unchanged between updates.
@@ -22,7 +24,8 @@
 
 .PARAMETER Source
   Offline package: a local path to proxy-router-extension-v*.zip, or an HTTPS URL.
-  Omit to download the latest GitHub release.
+  A local package requires a sibling SHA256SUMS.txt; a URL package downloads the sibling
+  SHA256SUMS.txt from the same directory. Omit to download the latest GitHub release.
 
 .PARAMETER Proxy
   Optional HTTP(S) proxy URL used for downloads, for example http://127.0.0.1:7890.
@@ -34,10 +37,10 @@
   .\install.ps1
 
 .EXAMPLE
-  .\install.ps1 -InstallDir 'D:\Apps\ProxyRouter'
+  .\install.ps1 -InstallDir '.\ProxyRouter'
 
 .EXAMPLE
-  .\install.ps1 -Source 'C:\Downloads\proxy-router-extension-v1.0.1.zip'
+  .\install.ps1 -Source '.\proxy-router-extension-v2.0.0.zip'
 #>
 [CmdletBinding()]
 param(
@@ -101,16 +104,26 @@ try {
   $expectedVersion = ''
 
   if ($Source) {
-    if (Test-Path -LiteralPath $Source) {
+    if (Test-Path -LiteralPath $Source -PathType Leaf) {
       $zipName = Split-Path -Leaf $Source
       $zipPath = Join-Path $tempRoot $zipName
       Copy-Item -LiteralPath $Source -Destination $zipPath
       $sumsSibling = Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Source)) 'SHA256SUMS.txt'
-      if (Test-Path -LiteralPath $sumsSibling) { Copy-Item -LiteralPath $sumsSibling -Destination $sumsPath }
+      if (-not (Test-Path -LiteralPath $sumsSibling)) {
+        throw "Offline package requires SHA256SUMS.txt next to it: $sumsSibling"
+      }
+      Copy-Item -LiteralPath $sumsSibling -Destination $sumsPath
       Write-Host "Offline package: $Source"
     } elseif ($Source -match '^https?://') {
+      $sourceUri = [uri]$Source
+      $zipName = [System.IO.Path]::GetFileName($sourceUri.AbsolutePath)
+      if (-not $zipName) { throw "Cannot determine the package filename from URL: $Source" }
+      $zipPath = Join-Path $tempRoot $zipName
       Write-Host "Downloading package: $Source"
       Invoke-ProxyDownload -Uri $Source -OutFile $zipPath
+      $baseUrl = $Source.Substring(0, $Source.LastIndexOf('/') + 1)
+      Write-Host 'Downloading required SHA256SUMS.txt ...'
+      Invoke-ProxyDownload -Uri ($baseUrl + 'SHA256SUMS.txt') -OutFile $sumsPath
     } else {
       throw "-Source must be an existing .zip file or an http(s) URL. Got: $Source"
     }
@@ -122,35 +135,43 @@ try {
     $sumsAsset = $release.assets | Where-Object { $_.name -eq 'SHA256SUMS.txt' } | Select-Object -First 1
     $expectedVersion = ([string]$release.tag_name).TrimStart('v')
     $zipUrl = $zipAsset.browser_download_url
-    if ($sumsAsset) { $sumsUrl = $sumsAsset.browser_download_url }
+    if (-not $sumsAsset) {
+      throw 'The latest release has no SHA256SUMS.txt asset; refusing to install without checksum verification.'
+    }
+    $sumsUrl = $sumsAsset.browser_download_url
     Write-Host "Latest release: v$expectedVersion"
     Write-Host "Downloading: $($zipAsset.name)"
     Invoke-ProxyDownload -Uri $zipUrl -OutFile $zipPath
-    if ($sumsUrl) { Invoke-ProxyDownload -Uri $sumsUrl -OutFile $sumsPath }
+    Invoke-ProxyDownload -Uri $sumsUrl -OutFile $sumsPath
   }
 
   if (-not (Test-Path -LiteralPath $zipPath)) { throw 'The package was not downloaded.' }
+  if (-not (Test-Path -LiteralPath $sumsPath)) {
+    throw 'SHA256SUMS.txt is required; refusing to install without checksum verification.'
+  }
 
   $zipName = Split-Path -Leaf $zipPath
-  if (Test-Path -LiteralPath $sumsPath) {
-    $expectedHash = $null
-    foreach ($line in Get-Content -LiteralPath $sumsPath) {
-      $trimmed = $line.Trim()
-      if (-not $trimmed) { continue }
-      $parts = $trimmed -split '\s+', 2
-      if ($parts.Count -eq 2 -and (Split-Path -Leaf $parts[1].TrimStart('*')) -eq $zipName) {
-        $expectedHash = $parts[0]
-        break
-      }
-    }
-    if ($expectedHash) {
-      $actualHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash
-      if ($actualHash -ne $expectedHash) {
-        throw "SHA256 mismatch: expected $expectedHash, got $actualHash"
-      }
-      Write-Host 'SHA256 verified.'
+  $expectedHash = $null
+  foreach ($line in Get-Content -LiteralPath $sumsPath) {
+    $trimmed = $line.Trim()
+    if (-not $trimmed) { continue }
+    $parts = $trimmed -split '\s+', 2
+    if ($parts.Count -eq 2 -and (Split-Path -Leaf $parts[1].TrimStart('*')) -eq $zipName) {
+      $expectedHash = $parts[0]
+      break
     }
   }
+  if (-not $expectedHash) {
+    throw "SHA256SUMS.txt has no entry for $zipName; refusing to install."
+  }
+  if ($expectedHash -notmatch '^[0-9a-fA-F]{64}$') {
+    throw "SHA256SUMS.txt has an invalid hash for $zipName."
+  }
+  $actualHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash
+  if ($actualHash -ne $expectedHash) {
+    throw "SHA256 mismatch: expected $expectedHash, got $actualHash"
+  }
+  Write-Host 'SHA256 verified.'
 
   Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
   $newManifestPath = Join-Path $extractDir 'manifest.json'

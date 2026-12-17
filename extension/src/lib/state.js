@@ -1,26 +1,38 @@
 /**
- * 扩展状态（模式 / 多代理账户 / 站点绑定 / 白名单 / 自动模式选项）的默认值、校验与存取。
+ * 扩展状态（模式 / 多代理账户 / 站点绑定 / 自动模式双清单与未匹配默认）的默认值、校验与存取。
  * chrome.* 只出现在函数内部，Node 单测可以 import 纯函数部分。
  *
- * 数据模型（version=2）：
+ * 数据模型（version=3）：
  * {
- *   version: 2,
+ *   version: 3,
  *   mode: 'auto' | 'direct' | 'proxy',            // 全局模式
  *   accounts: [{ id, name, scheme, host, port,
- *                username?, password? }],          // 代理账户，可为空
+ *                username?, password? }],          // 代理账户；SOCKS5 不支持账密，不保存这两个字段
  *   defaultAccountId: string,                     // 无账户时为空字符串
- *   whitelist: string[],                          // 自动模式的代理域名清单（使用默认账户）
  *   bindings: [{ pattern, action: 'direct'|'proxy', accountId: 'default' | accountId }],
- *   auto: { bypassLocal: boolean },
+ *   auto: {
+ *     unmatched: 'direct' | 'proxy',              // 未命中任何清单时的默认走向
+ *     direct: string[],                           // 自动直连规则（可编辑；默认含本地/内网项）
+ *     proxy: string[]                             // 自动代理规则（使用默认账户）
+ *   },
  *   updatedAt, lastError
  * }
+ *
+ * 旧版存储（version 1/2 的 whitelist + auto.bypassLocal）在 sanitizeState 中单向迁移；
+ * 这一迁移只用于本机 storage 升级，不用于备份/清单文件导入。
  */
 
 import { MODES } from './constants.js';
-import { normalizeBindings, normalizeWhitelist, validateProxy } from './pac.js';
+import {
+  LOCAL_DIRECT_RULES,
+  normalizeAutoRules,
+  normalizeBindings,
+  normalizeWhitelist,
+  validateProxy,
+} from './pac.js';
 
 export const STORAGE_KEY = 'proxyRouterState';
-export const STATE_VERSION = 2;
+export const STATE_VERSION = 3;
 
 /** v1 单代理配置迁移时生成的账户 id / 名称（不含任何服务器地址）。 */
 export const LEGACY_ACCOUNT = Object.freeze({
@@ -39,9 +51,8 @@ export function defaultState() {
     mode: 'direct',
     accounts: [],
     defaultAccountId: '',
-    whitelist: [],
     bindings: [],
-    auto: { bypassLocal: true },
+    auto: normalizeAutoRules({ unmatched: 'direct', direct: [...LOCAL_DIRECT_RULES], proxy: [] }),
     updatedAt: 0,
     lastError: null,
   };
@@ -76,9 +87,10 @@ export function newAccountId(accounts) {
  * 允许一个账户都没有；只有 v1 迁移数据（单个 proxy 字段）有效时才生成一个账户。
  * @param {unknown} input
  * @param {unknown} legacyProxy v1 版本的单个代理配置（用于迁移）
+ * @param {boolean} [allowLegacyMigration] 是否允许读取旧单代理字段
  * @returns {{id:string,name:string,scheme:string,host:string,port:number}[]}
  */
-function sanitizeAccounts(input, legacyProxy) {
+function sanitizeAccounts(input, legacyProxy, allowLegacyMigration = true) {
   const list = Array.isArray(input) ? input : [];
   const out = [];
   const usedIds = new Set();
@@ -105,14 +117,15 @@ function sanitizeAccounts(input, legacyProxy) {
     const password = typeof raw.password === 'string' ? raw.password.slice(0, 256) : '';
     const account = { id, name, ...result.proxy };
     // 只有填写了用户名才视为需要代理认证；密码允许为空。
-    if (username) {
+    // Chromium 的 SOCKS5 客户端不支持用户名/密码认证，因此该协议下丢弃凭据字段。
+    if (username && result.proxy.scheme !== 'socks5') {
       account.username = username;
       account.password = password;
     }
     out.push(account);
   }
 
-  if (!out.length) {
+  if (!out.length && allowLegacyMigration) {
     const legacy = validateProxy(legacyProxy);
     if (legacy.ok) out.push({ ...LEGACY_ACCOUNT, ...legacy.proxy });
   }
@@ -122,15 +135,23 @@ function sanitizeAccounts(input, legacyProxy) {
 /**
  * 把任意（旧版本 / 被手工改坏）输入收敛成合法状态。
  * @param {unknown} raw
+ * @param {{allowLegacyMigration?: boolean}} [options]
+ *   本地 storage 读取 / 写入默认允许一次旧结构迁移；备份导入传 allowLegacyMigration:false，
+ *   禁止读取旧 proxy / whitelist / bypassLocal 字段。
  * @returns {object}
  */
-export function sanitizeState(raw) {
+export function sanitizeState(raw, options = {}) {
   const src = raw && typeof raw === 'object' ? raw : {};
+  const allowLegacyMigration = options.allowLegacyMigration !== false;
   const state = defaultState();
 
   if (MODES.some((m) => m.id === src.mode)) state.mode = src.mode;
 
-  state.accounts = sanitizeAccounts(src.accounts, src.proxy);
+  state.accounts = sanitizeAccounts(
+    src.accounts,
+    allowLegacyMigration ? src.proxy : undefined,
+    allowLegacyMigration,
+  );
   state.defaultAccountId =
     typeof src.defaultAccountId === 'string' &&
     state.accounts.some((account) => account.id === src.defaultAccountId)
@@ -143,11 +164,29 @@ export function sanitizeState(raw) {
   // 避免状态里留下一个“模式显示自动、实际全部直连”的组合（导入空备份时可能出现）。
   if (!state.accounts.length) state.mode = 'direct';
 
-  state.whitelist = normalizeWhitelist(Array.isArray(src.whitelist) ? src.whitelist : []);
   state.bindings = normalizeBindings(src.bindings, state.accounts);
 
-  if (src.auto && typeof src.auto === 'object' && src.auto.bypassLocal === false) {
-    state.auto.bypassLocal = false;
+  // v3 新结构：auto.direct / auto.proxy 已出现时照常规范化（空数组代表用户删光了本地默认项）。
+  const hasNewAutoShape = Boolean(
+    src.auto &&
+      typeof src.auto === 'object' &&
+      (Array.isArray(src.auto.direct) || Array.isArray(src.auto.proxy)),
+  );
+  if (hasNewAutoShape || !allowLegacyMigration) {
+    state.auto = normalizeAutoRules(src.auto);
+  } else {
+    // 单向迁移旧版本的本机存储：whitelist 全部成为代理清单；
+    // 旧 bypassLocal 为 true（默认）时把原先硬编码的本地/内网地址放进直连清单。
+    const legacyBypassLocal = !(
+      src.auto &&
+      typeof src.auto === 'object' &&
+      src.auto.bypassLocal === false
+    );
+    state.auto = normalizeAutoRules({
+      unmatched: 'direct',
+      direct: legacyBypassLocal ? [...LOCAL_DIRECT_RULES] : [],
+      proxy: normalizeWhitelist(Array.isArray(src.whitelist) ? src.whitelist : []),
+    });
   }
 
   if (typeof src.updatedAt === 'number' && src.updatedAt > 0) state.updatedAt = src.updatedAt;
@@ -201,7 +240,7 @@ export function findAuthAccount(accounts, host, port) {
   const targetPort = Number(port);
   if (!normalized || !Number.isInteger(targetPort) || targetPort <= 0) return null;
   for (const account of accounts || []) {
-    if (!account || !account.username) continue;
+    if (!account || !account.username || account.scheme === 'socks5') continue;
     if (String(account.host || '').toLowerCase() === normalized && Number(account.port) === targetPort) {
       return account;
     }

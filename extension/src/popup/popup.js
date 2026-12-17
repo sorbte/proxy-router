@@ -3,8 +3,9 @@
  * 视觉为复古桌面风格；所有写操作仍通过消息交给 service worker。
  */
 import {
+  describeAutoCounts,
   describeMode,
-  describeRuleCount,
+  describeUnmatched,
   escapeHtml,
   levelOfControlText,
   modeById,
@@ -170,7 +171,11 @@ function renderGlobal() {
   els.statusInfo.textContent = levelOfControlText(level);
 
   const chips = [];
-  if (mode === 'auto') chips.push(describeRuleCount((currentState.whitelist || []).length));
+  if (mode === 'auto') {
+    const auto = currentState.auto || {};
+    chips.push(describeAutoCounts(auto));
+    chips.push(`未匹配${describeUnmatched(auto.unmatched)}`);
+  }
   if (bindings.length) chips.push(`${bindings.length} 条站点绑定`);
   if (chips.length) {
     els.ruleChip.hidden = false;
@@ -201,7 +206,8 @@ function accountOptionsHtml() {
   const accounts = currentState.accounts || [];
   const options = ['<option value="default">走默认</option>'];
   for (const account of accounts) {
-    const authSuffix = account.username ? '·认证' : '';
+    const authSuffix =
+      account.scheme === 'socks5' ? '·无认证' : account.username ? '·认证' : '';
     options.push(
       `<option value="${escapeHtml(account.id)}">${escapeHtml(account.name)}（${escapeHtml(
         `${schemeLabel(account.scheme)}${authSuffix}`,
@@ -440,10 +446,10 @@ async function runExitTest() {
         const why =
           route.reason === 'binding'
             ? `站点绑定 ${route.pattern}`
-            : route.reason === 'auto-list'
-              ? '自动清单命中'
-              : route.reason === 'local'
-                ? '本地/内网地址'
+            : route.reason === 'auto-rule'
+              ? `自动模式 · ${route.action === 'direct' ? '直连规则' : '代理规则'} ${route.pattern}`
+              : route.reason === 'auto-default'
+                ? `自动模式 · 未匹配（默认${route.unmatched === 'proxy' ? '代理' : '直连'}）`
                 : '全局';
         prefix =
           route.type === 'direct'
